@@ -194,7 +194,7 @@ public final class WalletLedgerRps {
     /** 예금주 조회 기관 설정과 캐시 버전을 같은 행에서 읽는다. */
     private static Retrieve holderConfigQuery() {
 
-        return new Retrieve("WX.CONFIG")
+        return new Retrieve("CONFIG")
                 .columns("apiConfigVersion,apiEnv,holderAcq,holderOrgCode,holderBankCd,holderKey1Enc,"
                         + "holderKey2Enc,holderSeed,holderIvEnc")
                 .where("id", 1);
@@ -260,10 +260,10 @@ public final class WalletLedgerRps {
     /** 수취조회: 사용 중인 모계좌·가상계좌·고객사 Wallet에 연결된 고객사명을 읽는다. */
     public String beneficiary(String account) {
 
-        Retrieve query = new Retrieve("WX.HQ_VACCNT V")
-                .joinInner("WX.HQ_ACCNT H", "H.id=V.hqId")
-                .joinInner("WX.WALLET W", "W.id=V.walletId AND W.hqId=V.hqId")
-                .joinInner("WX.MCHT M", "M.mchtId=W.mchtId")
+        Retrieve query = new Retrieve("HQ_VACCNT V")
+                .joinInner("HQ_ACCNT H", "H.id=V.hqId")
+                .joinInner("WALLET W", "W.id=V.walletId AND W.hqId=V.hqId")
+                .joinInner("MCHT M", "M.mchtId=W.mchtId")
                 .column("M.name AS beneficiary")
                 .where("V.accntNo=?")
                 .where("V.status", "사용")

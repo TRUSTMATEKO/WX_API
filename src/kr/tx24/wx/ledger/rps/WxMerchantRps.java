@@ -86,7 +86,7 @@ public final class WxMerchantRps {
 
         List<SharedMap<String, Object>> keysList = rows(db, """
                 SELECT K.idx,K.mchtId,K.walletId
-                  FROM WX.WALLET_API_KEY K JOIN WX.MCHT M ON M.mchtId=K.mchtId
+                  FROM WALLET_API_KEY K JOIN MCHT M ON M.mchtId=K.mchtId
                  WHERE K.keyHash=? AND
                 """ + ACTIVE_KEY, keyHash);
         if (keysList.size() != 1) {
@@ -102,16 +102,16 @@ public final class WxMerchantRps {
 
         // 허용 IP는 키가 아니라 Wallet 의 설정이다. 키를 재발급해도 이 목록이 그대로 쓰인다.
         List<SharedMap<String, Object>> allowedList = rows(db, """
-                SELECT ip FROM WX.WALLET_API_IPS WHERE walletId=? AND status='사용'
+                SELECT ip FROM WALLET_API_IPS WHERE walletId=? AND status='사용'
                 """, walletId);
         requireAllowedIp(inMap, keyMap, allowedList);
 
-        Retrieve walletQuery = new Retrieve("WX.WALLET W")
+        Retrieve walletQuery = new Retrieve("WALLET W")
                 .columns("B.balance,B.available AS availableBalance,W.status,W.apiStatus")
-                .joinInner("WX.WALLET_BALANCE B", "B.walletId=W.id")
+                .joinInner("WALLET_BALANCE B", "B.walletId=W.id")
                 .where("W.id=? AND W.mchtId=? AND W.ownerType='MCHT'");
         if (!action.equals("balance") && !action.equals("inquiry")) {
-            walletQuery.column("H.acq").joinLeftOuter("WX.HQ_ACCNT H", "H.id=W.hqId");
+            walletQuery.column("H.acq").joinLeftOuter("HQ_ACCNT H", "H.id=W.hqId");
         }
         List<SharedMap<String, Object>> walletList = rows(db, walletQuery.build(), walletId, company);
         if (walletList.size() != 1) {
@@ -157,9 +157,9 @@ public final class WxMerchantRps {
         String cacheKey = AUTH_CACHE_PREFIX + keyHash;
         WxDatabaseRps.RowQuery keyQuery = () -> WxDatabaseRps.select(db, """
                 SELECT K.idx,K.mchtId,K.walletId,W.status,W.apiStatus,B.walletId AS balanceWalletId
-                  FROM WX.WALLET_API_KEY K JOIN WX.MCHT M ON M.mchtId=K.mchtId
-                  LEFT JOIN WX.WALLET W ON W.id=K.walletId AND W.mchtId=K.mchtId AND W.ownerType='MCHT'
-                  LEFT JOIN WX.WALLET_BALANCE B ON B.walletId=W.id
+                  FROM WALLET_API_KEY K JOIN MCHT M ON M.mchtId=K.mchtId
+                  LEFT JOIN WALLET W ON W.id=K.walletId AND W.mchtId=K.mchtId AND W.ownerType='MCHT'
+                  LEFT JOIN WALLET_BALANCE B ON B.walletId=W.id
                  WHERE K.keyHash=? AND
                 """ + ACTIVE_KEY, keyHash);
         SharedMap<String, Object> cachedMap = WxDatabaseRps.fetchRow(cacheKey, AUTH_CACHE_SECONDS, keyQuery);
@@ -170,10 +170,10 @@ public final class WxMerchantRps {
             // 캐시 연결은 힌트로 사용한다. IP 조회와 같은 SQL에서 현재 키 및 Wallet의 사용 상태를 확인한다.
             List<SharedMap<String, Object>> allowedList = rows(db, """
                     SELECT I.ip
-                      FROM WX.WALLET_API_KEY K JOIN WX.MCHT M ON M.mchtId=K.mchtId
-                      JOIN WX.WALLET W ON W.id=K.walletId AND W.mchtId=K.mchtId AND W.ownerType='MCHT'
-                      JOIN WX.WALLET_BALANCE B ON B.walletId=W.id
-                      LEFT JOIN WX.WALLET_API_IPS I ON I.walletId=W.id AND I.status='사용'
+                      FROM WALLET_API_KEY K JOIN MCHT M ON M.mchtId=K.mchtId
+                      JOIN WALLET W ON W.id=K.walletId AND W.mchtId=K.mchtId AND W.ownerType='MCHT'
+                      JOIN WALLET_BALANCE B ON B.walletId=W.id
+                      LEFT JOIN WALLET_API_IPS I ON I.walletId=W.id AND I.status='사용'
                      WHERE K.idx=? AND K.keyHash=? AND K.walletId=? AND K.mchtId=?
                        AND W.status='사용' AND W.apiStatus='사용' AND
                     """ + ACTIVE_KEY, cachedMap.getLong("idx"), keyHash,
@@ -199,7 +199,7 @@ public final class WxMerchantRps {
 
         SharedMap<String, Object> keyMap = keyList.get(0);
         List<SharedMap<String, Object>> allowedList = rows(db, """
-                SELECT ip FROM WX.WALLET_API_IPS WHERE walletId=? AND status='사용'
+                SELECT ip FROM WALLET_API_IPS WHERE walletId=? AND status='사용'
                 """, keyMap.getString("walletId"));
         requireAllowedIp(inMap, keyMap, allowedList);
         if (keyMap.isBlank("balanceWalletId")) {
@@ -272,7 +272,7 @@ public final class WxMerchantRps {
         if (!inMap.isBlank("resultMsg")) rowMap.put("resultMsg", DBUtils.cut(inMap.getString("resultMsg"), 128));
         if (!inMap.isBlank("trackId")) rowMap.put("trackId", inMap.getString("trackId"));
 
-        if (new Create("WX.TRX_IO").record(rowMap).insert() != 1) throw new LedgerEx(LedgerCode.CONFLICT);
+        if (new Create("TRX_IO").record(rowMap).insert() != 1) throw new LedgerEx(LedgerCode.CONFLICT);
     }
 
     /**
@@ -294,8 +294,8 @@ public final class WxMerchantRps {
                        DATE_FORMAT(T.regDate,'%Y%m%d%H%i%s') AS requestedAt,
                        DATE_FORMAT(COALESCE(T.udtDate,T.regDate),'%Y%m%d%H%i%s') AS registeredAt,W.acqTrxDate,W.id AS ledgerId,
                        W.balanceAfter AS balance
-                  FROM WX.TRX_TRANSFER T
-                  LEFT JOIN WX.TRX_WALLET W ON W.id=T.walletTrxId AND W.mchtId=T.mchtId AND W.walletId=T.walletId
+                  FROM TRX_TRANSFER T
+                  LEFT JOIN TRX_WALLET W ON W.id=T.walletTrxId AND W.mchtId=T.mchtId AND W.walletId=T.walletId
                  WHERE T.mchtId=? AND T.walletId=? AND
                 """;
 
@@ -356,7 +356,7 @@ public final class WxMerchantRps {
 
         String key = "WX:API:REFERENCE:BANK:ROW:" + bankCd;
         SharedMap<String, Object> nameMap = WxDatabaseRps.fetchRow(key, WalletPolicy.REFERENCE_CACHE_SECONDS,
-                () -> WxDatabaseRps.select(db, "SELECT COALESCE(NULLIF(nickKr,''),nameKr) AS name FROM WX.BANK WHERE code=?", bankCd));
+                () -> WxDatabaseRps.select(db, "SELECT COALESCE(NULLIF(nickKr,''),nameKr) AS name FROM BANK WHERE code=?", bankCd));
         return nameMap == null ? "" : nameMap.getString("name");
     }
 
@@ -403,7 +403,7 @@ public final class WxMerchantRps {
                 SELECT '사용' AS status,
                        (firmStopStart IS NOT NULL OR firmStopEnd IS NOT NULL) AS stopEnabled,
                        firmStopStart AS stopStart, firmStopEnd AS stopEnd
-                  FROM WX.CONFIG WHERE id=1
+                  FROM CONFIG WHERE id=1
                 """);
         if (rulesList.size() != 1) {
             logger.error("API 운영정책 행이 하나가 아니어서 접수 중지: apiCode={}, 조회={}건", apiCode, rulesList.size());

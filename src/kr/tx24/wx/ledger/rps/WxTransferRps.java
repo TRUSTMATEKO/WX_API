@@ -107,7 +107,7 @@ public final class WxTransferRps {
                                                       String walletId, String track, String bankCd, String accntNo,
                                                       long amount, int day, LocalDateTime now) throws SQLException {
 
-        List<SharedMap<String, Object>> existsList = rows(db, "SELECT trxId,status FROM WX.TRX_TRANSFER WHERE mchtId=? AND trackId=?", company, track);
+        List<SharedMap<String, Object>> existsList = rows(db, "SELECT trxId,status FROM TRX_TRANSFER WHERE mchtId=? AND trackId=?", company, track);
         if (!existsList.isEmpty()) {
             logger.info("송금 주문번호 중복: mchtId={}, trackId={}, trxId={}, status={}", company, track,
                     existsList.get(0).getString("trxId"), existsList.get(0).getString("status"));
@@ -115,14 +115,14 @@ public final class WxTransferRps {
         }
 
         // 일별 마감과 같은 순서로 모계좌를 먼저 잠그고 Wallet의 귀속을 다시 확인한다.
-        List<SharedMap<String, Object>> ownerList = rows(db, "SELECT hqId FROM WX.WALLET WHERE id=? AND mchtId=?",
+        List<SharedMap<String, Object>> ownerList = rows(db, "SELECT hqId FROM WALLET WHERE id=? AND mchtId=?",
                 walletId, company);
         if (ownerList.isEmpty()) throw new LedgerEx(LedgerCode.WALLET_UNAVAILABLE, "Wallet 사용 상태를 확인해 주세요.");
         String                          hqId     = ownerList.get(0).getString("hqId");
         String                          trace    = inMap.getString("traceId");
-        List<SharedMap<String, Object>> bankList = lockRows(db, "HQ_ACCNT", trace, new Retrieve("WX.HQ_ACCNT")
+        List<SharedMap<String, Object>> bankList = lockRows(db, "HQ_ACCNT", trace, new Retrieve("HQ_ACCNT")
                 .columns("id,balance,reservedAmt,balance-reservedAmt AS payable,alarmBalance,acq,acqId,settingRev")
-                .column("COALESCE((SELECT MAX(t.idx) FROM WX.TRX_HQ t WHERE t.hqId=HQ_ACCNT.id),0) balanceRevision")
+                .column("COALESCE((SELECT MAX(t.idx) FROM TRX_HQ t WHERE t.hqId=HQ_ACCNT.id),0) balanceRevision")
                 .column("bankCd AS acqBankCd,accntNo AS acqAccount,COALESCE(key2,'') AS acqKey2")
                 .where("id=? AND status='사용'")
                 .forUpdate().build(), hqId);
@@ -133,10 +133,10 @@ public final class WxTransferRps {
         }
         requireTransferOpen(bankList.get(0).getString("acqBankCd"));
         WxMerchantRps.requireActiveAcquirer(bankList.get(0));
-        List<SharedMap<String, Object>> walletList = lockRows(db, "WALLET", trace, new Retrieve("WX.WALLET w")
+        List<SharedMap<String, Object>> walletList = lockRows(db, "WALLET", trace, new Retrieve("WALLET w")
                 .columns("w.id,w.mchtId,w.hqId,w.limitOnce,w.limitDay,w.limitMonth,w.minWithdrawAmt,w.sender")
                 .column("b.balance,b.held,b.available")
-                .joinInner("WX.WALLET_BALANCE b", "b.walletId=w.id")
+                .joinInner("WALLET_BALANCE b", "b.walletId=w.id")
                 .where("w.id=? AND w.mchtId=? AND w.hqId=? AND w.ownerType='MCHT'")
                 .where("w.status='사용' AND w.apiStatus='사용'")
                 .forUpdate().build(), walletId, company, hqId);
@@ -184,7 +184,7 @@ public final class WxTransferRps {
         String bankName = WxMerchantRps.bankName(db, bankCd);
 
         update(db, """
-                INSERT INTO WX.TRX_TRANSFER(trxId,mchtId,walletId,hqId,ioId,sender,trackId,requestHash,amount,
+                INSERT INTO TRX_TRANSFER(trxId,mchtId,walletId,hqId,ioId,sender,trackId,requestHash,amount,
                                             bankCd,bankName,accntNo,accntNoEnc,holder,status,feeAmt,feeRateIdx,
                                             feeTarget,regId,regDay,regDate)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'접수',?,?,0,'WX_API',?,?)
@@ -195,9 +195,9 @@ public final class WxTransferRps {
         // 출금 분개를 대기로 기록한다. 트리거가 장부잔액을 즉시 차감한다.
         String ledgerId = withdraw(db, accountMap, trxId, track, amount, charge, bankCd, bankName, holder, masked,
                 sender, now);
-        update(db, "UPDATE WX.TRX_TRANSFER SET walletTrxId=? WHERE trxId=?", ledgerId, trxId);
+        update(db, "UPDATE TRX_TRANSFER SET walletTrxId=? WHERE trxId=?", ledgerId, trxId);
 
-        if (update(db, "UPDATE WX.HQ_ACCNT SET reservedAmt=reservedAmt+? WHERE id=? AND status='사용'",
+        if (update(db, "UPDATE HQ_ACCNT SET reservedAmt=reservedAmt+? WHERE id=? AND status='사용'",
                 amount, hqId) != 1) {
             throw new SQLException("모계좌 송금 예약 반영에 실패했습니다.");
         }
@@ -300,12 +300,12 @@ public final class WxTransferRps {
         String id       = IDUtils.getUnique("T");
         int    day      = WxPostingRps.businessDay(now);
         update(db, """
-                INSERT INTO WX.TRX_WALLET(id,ownerType,mchtId,walletId,hqId,trackId,refType,refId,refSeq,`sequence`,
+                INSERT INTO TRX_WALLET(id,ownerType,mchtId,walletId,hqId,trackId,refType,refId,refSeq,`sequence`,
                                           trxType,dtlType,status,amount,depositAmt,withdrawnAmt,fee,balance,balanceAfter,
                                           bankCd,bankName,holder,accntNo,sender,trxDay,trxDate,regId,regDay)
                 SELECT ?,'MCHT',?,?,?,?,'TRX_TRANSFER',?,1,COALESCE(MAX(`sequence`),0)+1,
                        '출금','일반출금','처리중',?,0,?,?,?,?,?,?,?,?,?,?,?,'WX_API',?
-                  FROM WX.TRX_WALLET WHERE walletId=?
+                  FROM TRX_WALLET WHERE walletId=?
                 """, id, accountMap.getString("mchtId"), walletId, accountMap.getString("hqId"), track, trxId,
                 Math.negateExact(amount), amount, charge, before, after, bankCd, bankName, holder, accntNo, sender,
                 day, now, day, walletId);
@@ -322,7 +322,7 @@ public final class WxTransferRps {
                 () -> WxDatabaseRps.select(db, """
                         SELECT COALESCE(f.idx,0) AS idx,f.transferUnitAmt,CAST(f.transferPercentRate AS CHAR) AS transferPercentRate
                           FROM (SELECT 1) seed LEFT JOIN (
-                               SELECT idx,transferUnitAmt,transferPercentRate FROM WX.MCHT_FEE
+                               SELECT idx,transferUnitAmt,transferPercentRate FROM MCHT_FEE
                                 WHERE mchtId=? AND applyDay<=? AND status='사용'
                                 ORDER BY applyDay DESC LIMIT 1
                           ) f ON 1=1
@@ -364,13 +364,13 @@ public final class WxTransferRps {
             usedMap = rows(db, """
                     SELECT COALESCE(SUM(CASE WHEN regDay=? THEN amount ELSE 0 END),0) AS dayAmt,
                            COALESCE(SUM(amount),0) AS monthAmt
-                      FROM WX.TRX_TRANSFER
+                      FROM TRX_TRANSFER
                      WHERE walletId=? AND regDay>=? AND regDay<? AND status<>'실패'
                     """, day, walletId, firstDay, nextMonth).get(0);
         } else {
             usedMap = rows(db, """
                     SELECT COALESCE(SUM(amount),0) AS dayAmt
-                      FROM WX.TRX_TRANSFER
+                      FROM TRX_TRANSFER
                      WHERE walletId=? AND regDay=? AND status<>'실패'
                     """, walletId, day).get(0);
         }
@@ -395,7 +395,7 @@ public final class WxTransferRps {
 
         if (!acqTrxId.matches("[0-9]{12}")) throw new LedgerEx(LedgerCode.INVALID, "기관 원거래번호를 확인해 주세요.");
         try (Connection db = WxDatabaseRps.open()) {
-            int changed = update(db, "UPDATE WX.TRX_TRANSFER SET bankTrxId=?,status='처리중'"
+            int changed = update(db, "UPDATE TRX_TRANSFER SET bankTrxId=?,status='처리중'"
                     + " WHERE trxId=? AND status='접수' AND COALESCE(bankTrxId,'')=''", acqTrxId, trxId);
             if (changed != 1) {
                 logger.info("기관 원거래번호 선기록 실패: trxId={}, changed={}", trxId, changed);
@@ -467,7 +467,7 @@ public final class WxTransferRps {
         lockTransferBank(db, trxId);
         List<SharedMap<String, Object>> transferList = rows(db, """
                 SELECT t.trxId,t.hqId,t.mchtId,t.walletId,t.walletTrxId,t.trackId,t.status,t.amount,t.bankTrxId
-                  FROM WX.TRX_TRANSFER t
+                  FROM TRX_TRANSFER t
                  WHERE t.trxId=? AND t.status='성공'
                    AND t.regDay BETWEEN DATE_FORMAT(CURRENT_DATE-INTERVAL 1 DAY,'%Y%m%d')+0
                                     AND DATE_FORMAT(CURRENT_DATE,'%Y%m%d')+0 FOR UPDATE
@@ -487,13 +487,13 @@ public final class WxTransferRps {
 
         String reference = noticeMap.getString("acqTrxId");
         List<SharedMap<String, Object>> bankList = rows(db, """
-                SELECT id FROM WX.HQ_ACCNT WHERE bankCd=? AND accntNo=? AND acq='HYPHEN' FOR UPDATE
+                SELECT id FROM HQ_ACCNT WHERE bankCd=? AND accntNo=? AND acq='HYPHEN' FOR UPDATE
                 """, noticeMap.getString("bankCd"), noticeMap.getString("parentAccount"));
         if (bankList.size() != 1) throw new LedgerEx(LedgerCode.NOT_FOUND, "원거래 모계좌를 확인해 주세요.");
         String hqId = bankList.get(0).getString("id");
         List<SharedMap<String, Object>> transferList = rows(db, """
                 SELECT trxId,hqId,mchtId,walletId,walletTrxId,trackId,status,amount,accntNoEnc
-                  FROM WX.TRX_TRANSFER WHERE bankTrxId=? AND hqId=? AND bankCd=? AND amount=? FOR UPDATE
+                  FROM TRX_TRANSFER WHERE bankTrxId=? AND hqId=? AND bankCd=? AND amount=? FOR UPDATE
                 """, reference, hqId, noticeMap.getString("recvBankCd"), noticeMap.getLong("amount"));
         if (transferList.size() != 1) throw new LedgerEx(LedgerCode.NOT_FOUND, "원거래 송금을 확인해 주세요.");
         SharedMap<String, Object> transferMap = transferList.get(0);
@@ -517,13 +517,13 @@ public final class WxTransferRps {
         }
         if (!"실패".equals(status) && !"성공".equals(status)) throw new LedgerEx(LedgerCode.CONFLICT);
         if ("실패".equals(status)) {
-            update(db, "UPDATE WX.TRX_WALLET SET acqResultCd=?,acqResultMsg=? WHERE id=? AND status='실패'",
+            update(db, "UPDATE TRX_WALLET SET acqResultCd=?,acqResultMsg=? WHERE id=? AND status='실패'",
                     code, msg, lineId);
             update(db, """
-                    UPDATE WX.TRX_HQ SET acqResultCd=?,acqResultMsg=?
+                    UPDATE TRX_HQ SET acqResultCd=?,acqResultMsg=?
                      WHERE hqId=? AND refType='TRX_TRANSFER' AND refId=? AND trxType='출금' AND status='실패'
                     """, code, msg, hqId, trxId);
-            update(db, "UPDATE WX.TRX_TRANSFER SET responseCode=? WHERE trxId=?", code, trxId);
+            update(db, "UPDATE TRX_TRANSFER SET responseCode=? WHERE trxId=?", code, trxId);
             return unchanged(trxId, transferMap);
         }
 
@@ -540,24 +540,24 @@ public final class WxTransferRps {
         // 원금은 건별 불능금액과 무관하게 원거래 전액을 한 번만 돌려준다.
         String walletId = transferMap.getString("walletId");
         List<SharedMap<String, Object>> balanceList = rows(db,
-                "SELECT balance FROM WX.WALLET_BALANCE WHERE walletId=? FOR UPDATE", walletId);
+                "SELECT balance FROM WALLET_BALANCE WHERE walletId=? FOR UPDATE", walletId);
         if (balanceList.size() != 1) throw new LedgerEx(LedgerCode.NOT_FOUND);
         long expected = Math.addExact(balanceList.get(0).getLong("balance"), transferMap.getLong("amount"));
         // 모계좌 출금 당시의 금액과 잔액은 보존하고, 원송금의 최종 결과를 함께 정정한다.
         if (update(db, """
-                UPDATE WX.TRX_HQ SET status='실패',acqResultCd=?,acqResultMsg=?
+                UPDATE TRX_HQ SET status='실패',acqResultCd=?,acqResultMsg=?
                  WHERE hqId=? AND refType='TRX_TRANSFER' AND refId=? AND trxType='출금' AND status='성공'
                 """, code, msg, hqId, trxId) != 1) {
             throw new LedgerEx(LedgerCode.CONFLICT, "원송금의 본사 모계좌 출금 원장을 확인해 주세요.");
         }
         if (update(db, """
-                UPDATE WX.TRX_WALLET SET status='실패',resultCd=?,resultMsg='타행이체불능',acqResultCd=?,acqResultMsg=?
+                UPDATE TRX_WALLET SET status='실패',resultCd=?,resultMsg='타행이체불능',acqResultCd=?,acqResultMsg=?
                  WHERE id=? AND walletId=? AND refType='TRX_TRANSFER' AND refId=? AND status='성공'
                 """, code, code, msg, lineId, walletId, trxId) != 1) throw new LedgerEx(LedgerCode.CONFLICT);
-        if (rows(db, "SELECT balance FROM WX.WALLET_BALANCE WHERE walletId=? FOR UPDATE", walletId)
+        if (rows(db, "SELECT balance FROM WALLET_BALANCE WHERE walletId=? FOR UPDATE", walletId)
                 .get(0).getLong("balance") != expected) throw new SQLException("타행이체불능 Wallet 원금 원복을 확인해 주세요.");
         update(db, """
-                UPDATE WX.TRX_TRANSFER SET status='실패',responseCode=?,feeTarget=0,udtDate=NOW(),udtId=?
+                UPDATE TRX_TRANSFER SET status='실패',responseCode=?,feeTarget=0,udtDate=NOW(),udtId=?
                  WHERE trxId=?
                 """, code, actor, trxId);
         // 모계좌에서는 반환 입금이 별도 거래로 관측될 수 있어 기관 잔액을 다시 대조한다.
@@ -630,7 +630,7 @@ public final class WxTransferRps {
         if (bankList.isEmpty()) {
             List<SharedMap<String, Object>> ownerList = rows(db, """
                     SELECT t.status,t.mchtId,t.trackId,t.walletId,CASE WHEN h.id IS NULL THEN 0 ELSE 1 END AS hasBank
-                      FROM WX.TRX_TRANSFER t LEFT JOIN WX.HQ_ACCNT h ON h.id=t.hqId
+                      FROM TRX_TRANSFER t LEFT JOIN HQ_ACCNT h ON h.id=t.hqId
                      WHERE t.trxId=?
                     """, trxId);
             if (ownerList.isEmpty()) throw new LedgerEx(LedgerCode.NOT_FOUND, "송금 거래를 찾을 수 없습니다.");
@@ -645,7 +645,7 @@ public final class WxTransferRps {
             bankBalance = bankList.get(0).getLong("balance");
         }
 
-        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WX.TRX_TRANSFER t")
+        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("TRX_TRANSFER t")
                 .columns("t.trxId,t.mchtId,t.walletId,t.hqId,t.amount,t.feeAmt,t.status,t.sender,t.holder")
                 .column("t.trackId,t.bankCd,t.bankName,t.accntNo,t.bankTrxId,t.walletTrxId")
                 .column("CASE WHEN t.regDate<=NOW()-INTERVAL 2 MINUTE THEN 1 ELSE 0 END AS expired")
@@ -677,11 +677,11 @@ public final class WxTransferRps {
 
         if ("미확인".equals(outcome)) {
             // 차감을 유지한다. 원장도 송금과 같은 미확인으로 두고 모계좌 예약도 풀지 않는다.
-            update(db, "UPDATE WX.TRX_WALLET SET status='미확인',resultCd=?,resultMsg='통신장애, 결과 확인 중',"
+            update(db, "UPDATE TRX_WALLET SET status='미확인',resultCd=?,resultMsg='통신장애, 결과 확인 중',"
                     + "acqTrxId=?,acqResultCd=?,acqResultMsg=?,acqTrxDate=? WHERE id=? AND status='처리중'",
                     resultCode, acqTrxId, resultCode, inMap.getString("responseMsg"),
                     inMap.getString("acqTrxDate"), ledgerId);
-            update(db, "UPDATE WX.TRX_TRANSFER SET status='미확인',responseCode=?,bankTrxId=?,udtId=?"
+            update(db, "UPDATE TRX_TRANSFER SET status='미확인',responseCode=?,bankTrxId=?,udtId=?"
                     + " WHERE trxId=?", resultCode, acqTrxId, actor, trxId);
             logger.info("송금 미확정 주차: trxId={}, amount={}, acqTrxId={}, 차감 유지", trxId, amount, acqTrxId);
             return resultMap.add("status", "미확인");
@@ -689,14 +689,14 @@ public final class WxTransferRps {
 
         if ("실패".equals(outcome)) {
             // 원장을 실패로 바꾸면 트리거가 차감한 금액을 원복한다.
-            if (update(db, "UPDATE WX.TRX_WALLET SET status='실패',resultCd=?,resultMsg='이체 실패 확정',"
+            if (update(db, "UPDATE TRX_WALLET SET status='실패',resultCd=?,resultMsg='이체 실패 확정',"
                     + "acqTrxId=?,acqResultCd=?,acqResultMsg=?,acqTrxDate=COALESCE(NULLIF(?,''),acqTrxDate) WHERE id=? AND status IN ('처리중','미확인')",
                     resultCode, acqTrxId, resultCode, inMap.getString("responseMsg"),
                     inMap.getString("acqTrxDate"), ledgerId) != 1) {
                 throw new SQLException("송금 원장 실패 확정에 실패했습니다.");
             }
             update(db, """
-                    UPDATE WX.TRX_TRANSFER SET status='실패',responseCode=?,bankTrxId=?,feeTarget=0,
+                    UPDATE TRX_TRANSFER SET status='실패',responseCode=?,bankTrxId=?,feeTarget=0,
                            udtId=?,udtDate=NOW() WHERE trxId=?
                     """, resultCode, acqTrxId, actor, trxId);
             releaseBank(db, hqId, amount);
@@ -712,7 +712,7 @@ public final class WxTransferRps {
         }
 
         LocalDateTime postedAt = WxPostingRps.postingTime(db);
-        if (update(db, "UPDATE WX.TRX_WALLET SET status='성공',resultCd='0000',resultMsg='정상이체',"
+        if (update(db, "UPDATE TRX_WALLET SET status='성공',resultCd='0000',resultMsg='정상이체',"
                 + "acqTrxId=?,acqResultCd=?,acqResultMsg=?,acqTrxDate=COALESCE(NULLIF(?,''),acqTrxDate) WHERE id=? AND status IN ('처리중','미확인')",
                 acqTrxId, resultCode, inMap.getString("responseMsg"), inMap.getString("acqTrxDate"), ledgerId) != 1) {
             throw new SQLException("송금 원장 성공 확정에 실패했습니다.");
@@ -723,7 +723,7 @@ public final class WxTransferRps {
         // 본사 Wallet까지 줄이면 같은 금액을 두 번 뺀다.
         // 수수료 정산처럼 Wallet 사이에서 자금이 옮겨 가는 처리에서만 본사 Wallet에 분개한다.
         hqLedger(db, transferMap, bankBalance, acqTrxId, actor, postedAt);
-        if (update(db, "UPDATE WX.HQ_ACCNT SET balance=balance-?,reservedAmt=GREATEST(0,reservedAmt-?) WHERE id=?",
+        if (update(db, "UPDATE HQ_ACCNT SET balance=balance-?,reservedAmt=GREATEST(0,reservedAmt-?) WHERE id=?",
                 amount, amount, hqId) != 1) {
             throw new SQLException("모계좌 장부잔액 반영에 실패했습니다.");
         }
@@ -731,7 +731,7 @@ public final class WxTransferRps {
             WxDepositRps.syncTransferBalance(db, hqId, trxId, bankBalance - amount, inMap, actor);
         }
         update(db, """
-                UPDATE WX.TRX_TRANSFER SET status='성공',responseCode=?,bankTrxId=?,
+                UPDATE TRX_TRANSFER SET status='성공',responseCode=?,bankTrxId=?,
                        feeTarget=CASE WHEN feeAmt>0 THEN 1 ELSE 0 END,udtId=?,udtDate=NOW()
                  WHERE trxId=?
                 """, resultCode, acqTrxId, actor, trxId);
@@ -754,8 +754,8 @@ public final class WxTransferRps {
         SharedMap<String, Object> resultMap = unchanged(trxId, transferMap);
         if (transferMap.isEquals("status", "실패")) {
             List<SharedMap<String, Object>> reasonList = rows(db, """
-                    SELECT t.responseCode,w.acqResultMsg FROM WX.TRX_TRANSFER t
-                      JOIN WX.TRX_WALLET w ON w.id=t.walletTrxId WHERE t.trxId=?
+                    SELECT t.responseCode,w.acqResultMsg FROM TRX_TRANSFER t
+                      JOIN TRX_WALLET w ON w.id=t.walletTrxId WHERE t.trxId=?
                     """, trxId);
             if (!reasonList.isEmpty()) resultMap.putAll(reasonList.get(0));
         }
@@ -787,7 +787,7 @@ public final class WxTransferRps {
 
         String actor = WxPostingRps.field(inMap, "actor", 24);
         update(db, """
-                INSERT INTO WX.AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
+                INSERT INTO AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
                                      regId,regDay)
                 VALUES(?,?,'HQ',?,'TRX_TRANSFER',LEFT(?,32),?,?,?,?,?,
                        DATE_FORMAT(CURRENT_DATE(),'%Y%m%d'))
@@ -810,7 +810,7 @@ public final class WxTransferRps {
 
         if (resultMap.isBlank("walletId")) return;
         try {
-            List<SharedMap<String, Object>> foundList = rows(db, "SELECT balance,available FROM WX.WALLET_BALANCE WHERE walletId=?",
+            List<SharedMap<String, Object>> foundList = rows(db, "SELECT balance,available FROM WALLET_BALANCE WHERE walletId=?",
                     resultMap.getString("walletId"));
             if (foundList.isEmpty()) return;
             resultMap
@@ -830,7 +830,7 @@ public final class WxTransferRps {
         long   amount = transferMap.getLong("amount");
         int    day    = WxPostingRps.businessDay(postedAt);
         update(db, """
-                INSERT INTO WX.TRX_HQ(id,hqId,trackId,status,trxType,dtlType,refType,refId,amount,balance,balanceAfter,
+                INSERT INTO TRX_HQ(id,hqId,trackId,status,trxType,dtlType,refType,refId,amount,balance,balanceAfter,
                                       bankCd,bankName,holder,accntNo,sender,acqTrxId,trxDay,trxDate,regId,regDay)
                 VALUES(?,?,?,'성공','출금','일반출금','TRX_TRANSFER',?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, IDUtils.getUnique("H"), hqId, transferMap.getString("trackId"), transferMap.getString("trxId"),
@@ -844,7 +844,7 @@ public final class WxTransferRps {
     /** 실패 확정: 모계좌 송금 예약만 해제한다. 장부잔액은 바뀌지 않는다. */
     private static void releaseBank(Connection db, String hqId, long amount) throws SQLException {
 
-        if (update(db, "UPDATE WX.HQ_ACCNT SET reservedAmt=GREATEST(0,reservedAmt-?) WHERE id=?", amount, hqId) != 1) {
+        if (update(db, "UPDATE HQ_ACCNT SET reservedAmt=GREATEST(0,reservedAmt-?) WHERE id=?", amount, hqId) != 1) {
             throw new SQLException("모계좌 송금 예약 해제에 실패했습니다.");
         }
         logger.debug("모계좌 송금 예약 해제: hqId={}, amount={}", hqId, amount);
@@ -872,7 +872,7 @@ public final class WxTransferRps {
         if (!bankList.isEmpty()) return bankList.get(0).getLong("balance");
 
         // 조회에 실패한 경우에만 거래가 없는지, 연결된 모계좌가 없는지 구분한다.
-        List<SharedMap<String, Object>> ownerList = rows(db, "SELECT hqId FROM WX.TRX_TRANSFER WHERE trxId=?", trxId);
+        List<SharedMap<String, Object>> ownerList = rows(db, "SELECT hqId FROM TRX_TRANSFER WHERE trxId=?", trxId);
         if (ownerList.isEmpty()) throw new LedgerEx(LedgerCode.NOT_FOUND, "송금 거래를 찾을 수 없습니다.");
         throw new LedgerEx(LedgerCode.NOT_FOUND, "모계좌를 찾을 수 없습니다.");
     }
@@ -882,9 +882,9 @@ public final class WxTransferRps {
                                                                       boolean skipFinalized) throws SQLException {
 
         String statusCondition = skipFinalized ? " AND (status IS NULL OR status NOT IN ('성공','실패'))" : "";
-        return rows(db, new Retrieve("WX.HQ_ACCNT")
+        return rows(db, new Retrieve("HQ_ACCNT")
                 .columns("balance")
-                .where("id=(SELECT hqId FROM WX.TRX_TRANSFER WHERE trxId=?" + statusCondition + ")")
+                .where("id=(SELECT hqId FROM TRX_TRANSFER WHERE trxId=?" + statusCondition + ")")
                 .forUpdate().build(), trxId);
     }
 
@@ -895,12 +895,12 @@ public final class WxTransferRps {
         try (Connection db = WxDatabaseRps.open()) {
             db.setAutoCommit(false);
             lockTransferBank(db, trxId);
-            changed = update(db, "UPDATE WX.TRX_TRANSFER SET status='미확인',responseCode=?,udtId=?"
+            changed = update(db, "UPDATE TRX_TRANSFER SET status='미확인',responseCode=?,udtId=?"
                     + " WHERE trxId=? AND status='처리중' AND bankTrxId REGEXP '^[0-9]{12}$'",
                     inMap.getString("responseCode"),
                     inMap.isBlank("actor") ? "WX_API" : inMap.getString("actor"), trxId);
             if (changed == 1) {
-                update(db, "UPDATE WX.TRX_WALLET SET status='미확인',resultMsg='통신장애, 결과 확인 중'"
+                update(db, "UPDATE TRX_WALLET SET status='미확인',resultMsg='통신장애, 결과 확인 중'"
                         + " WHERE refType='TRX_TRANSFER' AND refId=? AND status='처리중'", trxId);
             }
             db.commit();
@@ -961,7 +961,7 @@ public final class WxTransferRps {
                     SELECT t.trxId,t.regDay,
                            CAST(UNIX_TIMESTAMP(GREATEST(t.regDate,COALESCE(t.recoveryCheckedAt,t.regDate)))*1000 AS SIGNED)
                            +? AS dueMs
-                      FROM WX.TRX_TRANSFER t JOIN WX.HQ_ACCNT h ON h.id=t.hqId
+                      FROM TRX_TRANSFER t JOIN HQ_ACCNT h ON h.id=t.hqId
                      WHERE t.status IN ('접수','미확인','처리중')
                        AND t.regDay BETWEEN ? AND DATE_FORMAT(CURRENT_DATE(),'%Y%m%d')+0
                        AND (t.regDay>? OR t.trxId>?)
@@ -995,7 +995,7 @@ public final class WxTransferRps {
                        CAST(UNIX_TIMESTAMP(GREATEST(t.regDate,COALESCE(t.recoveryCheckedAt,t.regDate)))*1000 AS SIGNED)
                        +? AS dueMs,
                        CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS SIGNED) AS nowMs
-                  FROM WX.TRX_TRANSFER t JOIN WX.HQ_ACCNT h ON h.id=t.hqId
+                  FROM TRX_TRANSFER t JOIN HQ_ACCNT h ON h.id=t.hqId
                  WHERE t.trxId=? AND
                 """ + RECOVERABLE, RECOVERY_DELAY_MS, trxId, RECOVERY_HOURS);
         if (candidateList.isEmpty()) {
@@ -1011,7 +1011,7 @@ public final class WxTransferRps {
         }
 
         int claimed = update(db, """
-                UPDATE WX.TRX_TRANSFER t SET recoveryCheckedAt=CURRENT_TIMESTAMP(3)
+                UPDATE TRX_TRANSFER t SET recoveryCheckedAt=CURRENT_TIMESTAMP(3)
                  WHERE t.trxId=? AND t.status=? AND COALESCE(t.bankTrxId,'')=?
                    AND t.regDate<=NOW()-INTERVAL 2 MINUTE
                    AND (t.recoveryCheckedAt IS NULL OR t.recoveryCheckedAt<=NOW()-INTERVAL 2 MINUTE)

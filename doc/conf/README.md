@@ -10,7 +10,7 @@
 | `code.json` | 은행 코드표 |
 | `nlb.json` | 내부 호출 대상 주소. `__EXT_HOST__`·`__WX_API_HOST__`는 배포 시 채운다 |
 
-기동은 `kr.tx24.inet.server.INetServer`가 `-DCONF`의 `inet.json`을 읽고 컨트롤러 적재 중 `WX.CONFIG.apiEnv`를 확인한다.
+기동은 `kr.tx24.inet.server.INetServer`가 `-DCONF`의 `inet.json`을 읽고 컨트롤러 적재 중 `CONFIG.apiEnv`를 확인한다.
 설정 파일이 없거나 기관 연동 환경이 유효하지 않으면 수신 포트를 열기 전에 종료한다.
 
 ## inet.json 서버 설정
@@ -29,7 +29,7 @@
 | 기관 연동 환경 | `test` 또는 `prod`. 변경 전 요청 유입을 중단하고 미결 거래를 정리한 뒤 모든 WX_API 인스턴스를 재기동한다. |
 | 내부 연동 인증키 | WX_ADM과 WX_TASK가 WX_API 호출에 사용한다. 새 키 적용 후 모든 호출자를 확인하고 이전 키를 폐기한다. |
 
-WX.CONFIG가 설정 원본이며 Redis에는 변경 버전을 저장한다.
+CONFIG가 설정 원본이며 Redis에는 변경 버전을 저장한다.
 
 WX_SVC 포털의 웹훅 재접수에는 JVM 시스템 속성 `portal.webhook.key`(WX_SVC와 같은 32자 이상 전용 키)와 `portal.allowedIps`(포털 서버의 접속 주소)를 사용한다. 허용 주소를 생략하면 `127.0.0.1`을 사용한다.
 

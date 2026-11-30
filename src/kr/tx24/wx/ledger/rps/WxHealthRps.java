@@ -33,8 +33,8 @@ public final class WxHealthRps {
 
         verify("""
                 SELECT k.idx,p.ip,w.ownerType,b.available,c.firmStopStart,c.firmStopEnd,t.udtDate,h.accntNo
-                FROM WX.WALLET_API_KEY k,WX.WALLET_API_IPS p,WX.WALLET w,WX.WALLET_BALANCE b,WX.CONFIG c,
-                     WX.TRX_TRANSFER t,WX.TRX_HOLDER h LIMIT 0
+                FROM WALLET_API_KEY k,WALLET_API_IPS p,WALLET w,WALLET_BALANCE b,CONFIG c,
+                     TRX_TRANSFER t,TRX_HOLDER h LIMIT 0
                 """);
     }
 
@@ -43,7 +43,7 @@ public final class WxHealthRps {
 
         verify("""
                 SELECT d.feeRateIdx,t.hqWalletId,b.available,h.baseDay,w.holderCnt,w.totalFee,m.issueDay
-                FROM WX.STL_DAY d,WX.STL_DAY_DTL t,WX.WALLET_BALANCE b,WX.TOT_HQ_DAY h,WX.TOT_WALLET_DAY w,WX.STL_MONTH m LIMIT 0
+                FROM STL_DAY d,STL_DAY_DTL t,WALLET_BALANCE b,TOT_HQ_DAY h,TOT_WALLET_DAY w,STL_MONTH m LIMIT 0
                 """);
     }
 

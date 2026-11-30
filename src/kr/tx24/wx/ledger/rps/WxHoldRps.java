@@ -101,7 +101,7 @@ public final class WxHoldRps {
             return result(walletMap, before, target, false);
         }
 
-        if (update(db, "UPDATE WX.WALLET_BALANCE SET held=?,udtId=? WHERE walletId=?",
+        if (update(db, "UPDATE WALLET_BALANCE SET held=?,udtId=? WHERE walletId=?",
                 target, actor, walletId) != 1) {
             throw new SQLException("Wallet 보류 금액 반영에 실패했습니다.");
         }
@@ -110,14 +110,14 @@ public final class WxHoldRps {
 
         LocalDateTime now = WxPostingRps.postingTime(db);
         update(db, """
-                INSERT INTO WX.WALLET_HOLD(id,mchtId,walletId,beforeAmt,afterAmt,reason,regId,regDay,regDate)
+                INSERT INTO WALLET_HOLD(id,mchtId,walletId,beforeAmt,afterAmt,reason,regId,regDay,regDate)
                 VALUES(?,?,?,?,?,?,?,?,?)
                 """, IDUtils.getUnique("H"), walletMap.getString("mchtId"), walletId, before, target, reason,
                 actor, WxPostingRps.businessDay(now), now);
 
         // 자금 처리와 같은 형식으로 변경 전후와 접속 IP 를 남긴다.
         update(db, """
-                INSERT INTO WX.AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
+                INSERT INTO AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
                                      regId,regDay)
                 VALUES(?,?,'HQ',?,'WALLET',?,?,?,?,?,?,?)
                 """, IDUtils.getRandom(32), walletMap.getString("mchtId"),
@@ -136,9 +136,9 @@ public final class WxHoldRps {
     /** 보류 대상 Wallet의 잔액 행을 잠근다. 고객사 Wallet만 보류할 수 있다. */
     private static SharedMap<String, Object> lock(Connection db, String walletId) throws SQLException {
 
-        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WX.WALLET W")
+        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WALLET W")
                 .columns("W.id,W.mchtId,B.balance,B.held,B.available")
-                .joinInner("WX.WALLET_BALANCE B", "B.walletId=W.id")
+                .joinInner("WALLET_BALANCE B", "B.walletId=W.id")
                 .where("W.id=? AND W.ownerType='MCHT'")
                 .forUpdate().build(), walletId);
         if (foundList.size() != 1) {
@@ -150,7 +150,7 @@ public final class WxHoldRps {
     /** 출금가능잔액 재계산. 프로시저 한 곳만 이 계산식을 가진다. */
     private static void available(Connection db, String walletId) throws SQLException {
 
-        try (PreparedStatement call = db.prepareStatement("CALL WX.WX_WALLET_AVAILABLE(?)")) {
+        try (PreparedStatement call = db.prepareStatement("CALL WX_WALLET_AVAILABLE(?)")) {
             call.setString(1, walletId);
             call.execute();
         }

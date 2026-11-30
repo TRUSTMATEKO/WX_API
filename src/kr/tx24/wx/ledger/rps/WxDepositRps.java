@@ -109,7 +109,7 @@ public final class WxDepositRps {
                     + occurredAt.substring(0, 8) + ":" + inMap.getString("bankTrxNo") + ":" + inMap.getString("noticeSeqNo");
 
             // 같은 통지가 다시 왔는지 본다. 유니크 키와 같은 조건으로 잠근다.
-            List<SharedMap<String, Object>> existsList = rows(db, new Retrieve("WX.TRX_DEPOSIT")
+            List<SharedMap<String, Object>> existsList = rows(db, new Retrieve("TRX_DEPOSIT")
                     .columns("id,status,mchtId,walletId,walletTrxId,amount")
                     .where("hqId=? AND sourceType=? AND externalId IN (?,?)")
                     .forUpdate().build(), hqId, sourceType, externalId, legacyId);
@@ -136,7 +136,7 @@ public final class WxDepositRps {
             // 빠뜨린 입금은 원장 대조에서 차액으로 드러나 수동 입금으로 메울 수 있고, 두 번 올린
             // 돈은 고객사가 출금해 가면 돌아오지 않는다.
             List<SharedMap<String, Object>> manualList = rows(db, """
-                    SELECT id,status,mchtId,walletId,walletTrxId,amount FROM WX.TRX_DEPOSIT
+                    SELECT id,status,mchtId,walletId,walletTrxId,amount FROM TRX_DEPOSIT
                      WHERE hqId=? AND amount=? AND depositName=? AND regId<>? AND status<>'반려'
                        AND occurredAt BETWEEN ? AND ?
                     """, hqId, amount, depositName, ACTOR,
@@ -159,7 +159,7 @@ public final class WxDepositRps {
 
             // 돈이 들어온 계좌다. 중지된 모계좌라도 들어온 돈은 기록해야 하므로 상태로 막지 않는다.
             // 기관 설정을 함께 읽는다. 반영이 끝나면 호출자가 이 프로필로 기관 잔액을 조회한다.
-            List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("WX.HQ_ACCNT")
+            List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("HQ_ACCNT")
                     .columns("id,name,bankCd,balance,status,settingRev,acq,acqId,bankCd AS acqBankCd")
                     .column("accntNo AS acqAccount,COALESCE(key2,'') AS acqKey2")
                     .where("id=?")
@@ -196,7 +196,7 @@ public final class WxDepositRps {
             bankMap.put("bankName", hqBankName(db, bankMap));
 
             update(db, """
-                    INSERT INTO WX.TRX_DEPOSIT(id,hqId,sourceType,externalId,vaAccntNo,bankCd,bankName,
+                    INSERT INTO TRX_DEPOSIT(id,hqId,sourceType,externalId,vaAccntNo,bankCd,bankName,
                                                depositName,amount,occurredAt,mchtId,walletId,status,payloadHash,
                                                payloadEnc,matchedBy,matchedAt,regId,regDay,regDate)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -250,7 +250,7 @@ public final class WxDepositRps {
             String ledgerId = ours
                     ? creditHq(db, walletMap, depositId, amount, depositName, note, ACTOR, postedAt, today)
                     : credit(db, walletMap, depositId, amount, depositName, note, ACTOR, postedAt, today);
-            update(db, "UPDATE WX.TRX_DEPOSIT SET walletTrxId=? WHERE id=?", ledgerId, depositId);
+            update(db, "UPDATE TRX_DEPOSIT SET walletTrxId=? WHERE id=?", ledgerId, depositId);
             audit(db, ours ? "DEPOSIT_RECEIVE_HQ" : "DEPOSIT_RECEIVE",
                     ours ? null : walletMap.getString("mchtId"), depositId,
                     ours ? "입금 수신, 모계좌 기타 입금 자동 판정: " + note : "입금 수신, Wallet 자동 매칭",
@@ -311,7 +311,7 @@ public final class WxDepositRps {
     private static SharedMap<String, Object> byVirtual(Connection db, String vaAccntNo) throws SQLException {
 
         List<SharedMap<String, Object>> foundList = rows(db, """
-                SELECT hqId,COALESCE(walletId,'') AS walletId FROM WX.HQ_VACCNT
+                SELECT hqId,COALESCE(walletId,'') AS walletId FROM HQ_VACCNT
                  WHERE accntNo=? AND status='사용'
                 """, vaAccntNo);
         if (foundList.isEmpty()) {
@@ -331,7 +331,7 @@ public final class WxDepositRps {
             throws SQLException {
 
         List<SharedMap<String, Object>> foundList = rows(db, """
-                SELECT id AS hqId,'' AS walletId FROM WX.HQ_ACCNT
+                SELECT id AS hqId,'' AS walletId FROM HQ_ACCNT
                  WHERE REPLACE(accntNo,'-','')=REPLACE(?,'-','') AND (?='' OR bankCd=?)
                  ORDER BY status,id LIMIT 2
                 """, hqAccntNo, bankCd, bankCd);
@@ -392,13 +392,13 @@ public final class WxDepositRps {
         String sql = """
                 SELECT walletId, owner, label FROM (
                   SELECT DISTINCT W.id AS walletId, 'MCHT' AS owner, '' AS label
-                    FROM WX.WALLET_MATCH C JOIN WX.WALLET W ON W.id=C.walletId
+                    FROM WALLET_MATCH C JOIN WALLET W ON W.id=C.walletId
                    WHERE C.hqId=? AND C.status='사용' AND C.matchType='depositor'
                      AND W.ownerType='MCHT' AND W.status='사용'
                      AND %s
                   UNION ALL
                   SELECT DISTINCT W.id AS walletId, 'HQ' AS owner, R.label AS label
-                    FROM WX.HQ_DEPOSIT_RULE R JOIN WX.WALLET W ON W.hqWalletHqId=?
+                    FROM HQ_DEPOSIT_RULE R JOIN WALLET W ON W.hqWalletHqId=?
                    WHERE R.status='사용' AND W.ownerType='HQ' AND W.status='사용'
                      AND R.matchValue=?
                 ) F LIMIT 2
@@ -441,9 +441,9 @@ public final class WxDepositRps {
     private static SharedMap<String, Object> lockedWallet(Connection db, String walletId, String hqId)
             throws SQLException {
 
-        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WX.WALLET W")
+        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WALLET W")
                 .columns("W.id AS walletId,W.mchtId,W.hqId,B.balance")
-                .joinInner("WX.WALLET_BALANCE B", "B.walletId=W.id")
+                .joinInner("WALLET_BALANCE B", "B.walletId=W.id")
                 .where("W.id=? AND W.hqId=? AND W.ownerType='MCHT' AND W.status='사용'")
                 .forUpdate().build(), walletId, hqId);
         return foundList.size() == 1 ? foundList.get(0) : null;
@@ -453,7 +453,7 @@ public final class WxDepositRps {
     static void scheduleBalanceReview(Connection db, String hqId, String depositId) throws SQLException {
 
         update(db, """
-                INSERT INTO WX.HQ_BALANCE_RETRY(hqId,depositId,claimId,retryAt)
+                INSERT INTO HQ_BALANCE_RETRY(hqId,depositId,claimId,retryAt)
                 VALUES(?,?,?,NOW()+INTERVAL 2 MINUTE)
                 ON DUPLICATE KEY UPDATE depositId=VALUES(depositId),claimId=VALUES(claimId),retryAt=VALUES(retryAt)
                 """, hqId, depositId, depositId);
@@ -463,7 +463,7 @@ public final class WxDepositRps {
     public static SharedMap<String, Object> claimBalanceReview() throws SQLException {
 
         return transaction(db -> {
-            List<SharedMap<String, Object>> jobsList = rows(db, new Retrieve("WX.HQ_BALANCE_RETRY")
+            List<SharedMap<String, Object>> jobsList = rows(db, new Retrieve("HQ_BALANCE_RETRY")
                     .columns("hqId,depositId AS id")
                     .where("retryAt<=NOW()")
                     .where("test".equals(WalletConfig.upstreamEnv())
@@ -475,12 +475,12 @@ public final class WxDepositRps {
             SharedMap<String, Object> jobMap  = jobsList.get(0);
             String                    hqId    = jobMap.getString("hqId");
             String                    claimId = IDUtils.getRandom(32);
-            update(db, "UPDATE WX.HQ_BALANCE_RETRY SET claimId=?,retryAt=NOW()+INTERVAL 2 MINUTE WHERE hqId=?",
+            update(db, "UPDATE HQ_BALANCE_RETRY SET claimId=?,retryAt=NOW()+INTERVAL 2 MINUTE WHERE hqId=?",
                     claimId, hqId);
             jobMap.add("claimId", claimId);
             List<SharedMap<String, Object>> banksList = rows(db, """
                     SELECT settingRev,acq,acqId,bankCd AS acqBankCd,accntNo AS acqAccount,key2 AS acqKey2
-                      FROM WX.HQ_ACCNT WHERE id=?
+                      FROM HQ_ACCNT WHERE id=?
                     """, hqId);
 
             if (!banksList.isEmpty()) {
@@ -499,8 +499,8 @@ public final class WxDepositRps {
         try (Connection db = WxDatabaseRps.open()) {
             List<SharedMap<String, Object>> bankList = rows(db, """
                     SELECT h.settingRev,h.acq,h.acqId,h.bankCd acqBankCd,h.accntNo acqAccount,h.key2 acqKey2,
-                           h.reservedAmt,COALESCE((SELECT MAX(t.idx) FROM WX.TRX_HQ t WHERE t.hqId=h.id),0) revision
-                      FROM WX.HQ_ACCNT h WHERE h.id=? AND h.status='사용'
+                           h.reservedAmt,COALESCE((SELECT MAX(t.idx) FROM TRX_HQ t WHERE t.hqId=h.id),0) revision
+                      FROM HQ_ACCNT h WHERE h.id=? AND h.status='사용'
                     """, hqId);
             if (bankList.isEmpty()) return null;
             SharedMap<String, Object> bankMap = bankList.get(0);
@@ -520,8 +520,8 @@ public final class WxDepositRps {
 
         try (Connection db = WxDatabaseRps.open()) {
             List<SharedMap<String, Object>> foundList = rows(db, """
-                    SELECT COALESCE((SELECT MAX(T.idx) FROM WX.TRX_HQ T WHERE T.hqId=H.id),0) revision
-                      FROM WX.HQ_ACCNT H WHERE H.id=? AND H.reservedAmt=0
+                    SELECT COALESCE((SELECT MAX(T.idx) FROM TRX_HQ T WHERE T.hqId=H.id),0) revision
+                      FROM HQ_ACCNT H WHERE H.id=? AND H.reservedAmt=0
                     """, hqId);
             return foundList.isEmpty() ? -1 : foundList.get(0).getLong("revision");
         }
@@ -586,7 +586,7 @@ public final class WxDepositRps {
             throw new LedgerEx(LedgerCode.INVALID, "모계좌 잔액 동기화 입력을 확인해 주세요.");
         }
 
-        List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("WX.HQ_ACCNT")
+        List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("HQ_ACCNT")
                 .columns("id,bankCd,bankName,balance,reservedAmt,settingRev,status")
                 .where("id=?")
                 .forUpdate().build(), hqId);
@@ -602,7 +602,7 @@ public final class WxDepositRps {
                 .add("delta", delta)
                 .add("changed", false);
         // 모계좌 행을 잠근 뒤 기관 조회 중 커밋된 분개가 있는지 현재 값을 읽는다.
-        List<SharedMap<String, Object>> latestList = rows(db, new Retrieve("WX.TRX_HQ")
+        List<SharedMap<String, Object>> latestList = rows(db, new Retrieve("TRX_HQ")
                 .columns("idx,refId")
                 .where("hqId=?")
                 .orderBy("idx DESC")
@@ -620,7 +620,7 @@ public final class WxDepositRps {
             return resultMap.add("deferred", true);
         }
         // 새 입금 또는 다음 선점이 있으면 이전 응답은 폐기한다. 삭제와 원장 반영은 함께 커밋한다.
-        if (deposit && update(db, "DELETE FROM WX.HQ_BALANCE_RETRY WHERE hqId=? AND depositId=? AND claimId=?",
+        if (deposit && update(db, "DELETE FROM HQ_BALANCE_RETRY WHERE hqId=? AND depositId=? AND claimId=?",
                 hqId, referenceId, jobMap.getString("claimId")) != 1) return resultMap.add("deferred", true);
 
         if (delta == 0) {
@@ -632,7 +632,7 @@ public final class WxDepositRps {
         int today = WxPostingRps.businessDay(postedAt);
         // 같은 입금으로 두 번 조정하지 않는다. UK_TRX_HQ_ACCNT_2(hqId,refType,refId) 가 막는다.
         update(db, """
-                INSERT INTO WX.TRX_HQ(id,hqId,status,trxType,dtlType,refType,refId,amount,balance,balanceAfter,
+                INSERT INTO TRX_HQ(id,hqId,status,trxType,dtlType,refType,refId,amount,balance,balanceAfter,
                                       bankCd,bankName,summary,trxDay,trxDate,regId,regDay)
                 VALUES(?,?,'성공',?,'잔액조정',?,?,?,?,?,?,?,?,?,?,?,?)
                 """, IDUtils.getUnique("H"), hqId, delta > 0 ? "입금" : "출금",
@@ -640,7 +640,7 @@ public final class WxDepositRps {
                 reported, bankMap.getString("bankCd"), bankMap.getString("bankName"),
                 transferId != null ? "송금 성공 응답 잔액 조정" : deposit && !referenceId.startsWith("BRT-")
                         ? "입금 수신 후 기관 잔액 동기화" : "기관 잔액 조회 조정", today, postedAt, actor, today);
-        if (update(db, "UPDATE WX.HQ_ACCNT SET balance=? WHERE id=?", reported, hqId) != 1) {
+        if (update(db, "UPDATE HQ_ACCNT SET balance=? WHERE id=?", reported, hqId) != 1) {
             throw new SQLException("모계좌 잔액 동기화 반영에 실패했습니다.");
         }
         logger.warn("모계좌 장부잔액을 기관 값으로 맞췄다. 차이를 확인해야 한다: "
@@ -679,7 +679,7 @@ public final class WxDepositRps {
                     actor, postedAt, today);
 
             changed(update(db, """
-                    UPDATE WX.TRX_DEPOSIT SET status='완료',mchtId=?,walletId=?,walletTrxId=?,matchedBy=?,
+                    UPDATE TRX_DEPOSIT SET status='완료',mchtId=?,walletId=?,walletTrxId=?,matchedBy=?,
                            matchedAt=NOW(),udtId=? WHERE id=? AND status IN ('접수','미매칭')
                     """, walletMap.getString("mchtId"), walletId, ledgerId, actor, actor, id));
 
@@ -757,7 +757,7 @@ public final class WxDepositRps {
             // 모계좌는 Wallet 이 알려 준다. 운영자는 돈의 주인을 고르고, 어느 계좌로 들어왔는지는
             // 그 Wallet 의 귀속이 정한다. 두 값을 따로 받으면 서로 어긋난 조합을 고를 수 있다.
             List<SharedMap<String, Object>> ownersList = rows(db,
-                    "SELECT hqId FROM WX.WALLET WHERE id=? AND ownerType='MCHT'", walletId);
+                    "SELECT hqId FROM WALLET WHERE id=? AND ownerType='MCHT'", walletId);
             if (ownersList.isEmpty()) throw new LedgerEx(LedgerCode.NOT_FOUND, "고객사 Wallet 을 확인해 주세요.");
             String hqId = ownersList.get(0).getString("hqId");
 
@@ -766,7 +766,7 @@ public final class WxDepositRps {
                 throw new LedgerEx(LedgerCode.CONFLICT, "사용 중인 고객사 Wallet 만 지정할 수 있습니다.");
             }
 
-            List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("WX.HQ_ACCNT")
+            List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("HQ_ACCNT")
                     .columns("id,name,bankCd,accntNo,balance,status,settingRev,acq,acqId")
                     .column("bankCd AS acqBankCd,accntNo AS acqAccount,COALESCE(key2,'') AS acqKey2")
                     .where("id=?")
@@ -785,7 +785,7 @@ public final class WxDepositRps {
             String accntNo    = virtual ? vaAccntNo : bankMap.getString("accntNo");
             String externalId = externalId(sourceType, accntNo, occurredAt, amount, depositName);
 
-            if (!rows(db, new Retrieve("WX.TRX_DEPOSIT")
+            if (!rows(db, new Retrieve("TRX_DEPOSIT")
                     .columns("id")
                     .where("hqId=? AND sourceType=? AND externalId=?")
                     .forUpdate().build(), hqId, sourceType, externalId).isEmpty()) {
@@ -795,7 +795,7 @@ public final class WxDepositRps {
             // 초가 어긋나면 위 열쇠를 비켜 간다. 사람이 적는 시각은 분까지가 보통이므로 분 단위로
             // 같은 금액·입금자명을 한 번 더 본다. 범위 조회라 잠그지 않는다 — 열쇠는 위가 지킨다.
             List<SharedMap<String, Object>> nearList = rows(db, """
-                    SELECT id,status,regId FROM WX.TRX_DEPOSIT
+                    SELECT id,status,regId FROM TRX_DEPOSIT
                      WHERE hqId=? AND amount=? AND depositName=? AND status<>'반려'
                        AND occurredAt BETWEEN ? AND ?
                     """, hqId, amount, depositName,
@@ -823,7 +823,7 @@ public final class WxDepositRps {
 
             bankMap.put("bankName", hqBankName(db, bankMap));
             update(db, """
-                    INSERT INTO WX.TRX_DEPOSIT(id,hqId,sourceType,externalId,vaAccntNo,bankCd,bankName,
+                    INSERT INTO TRX_DEPOSIT(id,hqId,sourceType,externalId,vaAccntNo,bankCd,bankName,
                                                depositName,amount,occurredAt,mchtId,walletId,status,payloadHash,
                                                payloadEnc,matchedBy,matchedAt,regId,regDay,regDate)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'완료',?,?,?,?,?,?,?)
@@ -837,7 +837,7 @@ public final class WxDepositRps {
 
             String ledgerId = credit(db, walletMap, depositId, amount, depositName, reason,
                     actor, postedAt, today);
-            update(db, "UPDATE WX.TRX_DEPOSIT SET walletTrxId=? WHERE id=?", ledgerId, depositId);
+            update(db, "UPDATE TRX_DEPOSIT SET walletTrxId=? WHERE id=?", ledgerId, depositId);
 
             audit(db, "DEPOSIT_MANUAL", walletMap.getString("mchtId"), depositId, reason, accessIp, actor, today,
                     SharedMap.<String, Object>of(),
@@ -893,7 +893,7 @@ public final class WxDepositRps {
     private static String virtualOf(Connection db, String walletId) throws SQLException {
 
         List<SharedMap<String, Object>> foundList = rows(db,
-                "SELECT accntNo FROM WX.HQ_VACCNT WHERE walletId=? AND status='사용'", walletId);
+                "SELECT accntNo FROM HQ_VACCNT WHERE walletId=? AND status='사용'", walletId);
         if (foundList.isEmpty()) {
             throw new LedgerEx(LedgerCode.CONFLICT,
                     "이 Wallet 에 할당된 가상계좌가 없습니다. 가상계좌를 먼저 할당하거나 SMS 로 넣어 주세요.");
@@ -941,7 +941,7 @@ public final class WxDepositRps {
                     actor, postedAt, today);
 
             changed(update(db, """
-                    UPDATE WX.TRX_DEPOSIT SET status='완료',mchtId=NULL,walletId=?,walletTrxId=?,matchedBy=?,
+                    UPDATE TRX_DEPOSIT SET status='완료',mchtId=NULL,walletId=?,walletTrxId=?,matchedBy=?,
                            matchedAt=NOW(),udtId=? WHERE id=? AND status IN ('접수','미매칭')
                     """, walletMap.getString("walletId"), ledgerId, actor, actor, id));
 
@@ -978,9 +978,9 @@ public final class WxDepositRps {
      */
     private static SharedMap<String, Object> lockedHqWallet(Connection db, String hqId) throws SQLException {
 
-        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WX.WALLET W")
+        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WALLET W")
                 .columns("W.id AS walletId,W.hqId,B.balance")
-                .joinInner("WX.WALLET_BALANCE B", "B.walletId=W.id")
+                .joinInner("WALLET_BALANCE B", "B.walletId=W.id")
                 .where("W.hqWalletHqId=? AND W.ownerType='HQ' AND W.status='사용'")
                 .forUpdate().build(), hqId);
         return foundList.size() == 1 ? foundList.get(0) : null;
@@ -1000,12 +1000,12 @@ public final class WxDepositRps {
         long   before   = walletMap.getLong("balance");
         long   after    = Math.addExact(before, amount);
         long   sequence = rows(db,
-                "SELECT COALESCE(MAX(`sequence`),0)+1 AS nextSequence FROM WX.TRX_WALLET WHERE walletId=?",
+                "SELECT COALESCE(MAX(`sequence`),0)+1 AS nextSequence FROM TRX_WALLET WHERE walletId=?",
                 walletId).get(0).getLong("nextSequence");
 
         String ledgerId = IDUtils.getUnique("T");
         changed(update(db, """
-                INSERT INTO WX.TRX_WALLET(id,ownerType,walletId,hqId,refType,refId,refSeq,`sequence`,
+                INSERT INTO TRX_WALLET(id,ownerType,walletId,hqId,refType,refId,refSeq,`sequence`,
                                           trxType,dtlType,status,amount,depositAmt,withdrawnAmt,balance,balanceAfter,
                                           sender,summary,trxDay,trxDate,regId,regDay)
                 VALUES(?,'HQ',?,?,'TRX_DEPOSIT',?,1,?,'입금','기타입금','성공',?,?,0,?,?,LEFT(?,24),?,?,?,?,?)
@@ -1026,7 +1026,7 @@ public final class WxDepositRps {
             SharedMap<String, Object> depositMap = locked(db, id);
             int                       today      = WxPostingRps.businessDay(WxPostingRps.postingTime(db));
             changed(update(db, """
-                    UPDATE WX.TRX_DEPOSIT SET status='반려',matchedBy=?,matchedAt=NOW(),udtId=?
+                    UPDATE TRX_DEPOSIT SET status='반려',matchedBy=?,matchedAt=NOW(),udtId=?
                      WHERE id=? AND status IN ('접수','미매칭')
                     """, actor, actor, id));
             audit(db, "DEPOSIT_REJECT", depositMap.getString("mchtId"), id, reason, accessIp, actor, today,
@@ -1058,12 +1058,12 @@ public final class WxDepositRps {
         long   after    = Math.addExact(before, amount);
         // 잔액은 잠근 WALLET_BALANCE 가 기준이다. 순번만 Wallet 단위 최대값에서 이어 붙인다.
         long sequence = rows(db,
-                "SELECT COALESCE(MAX(`sequence`),0)+1 AS nextSequence FROM WX.TRX_WALLET WHERE walletId=?",
+                "SELECT COALESCE(MAX(`sequence`),0)+1 AS nextSequence FROM TRX_WALLET WHERE walletId=?",
                 walletId).get(0).getLong("nextSequence");
 
         String ledgerId = IDUtils.getUnique("T");
         changed(update(db, """
-                INSERT INTO WX.TRX_WALLET(id,ownerType,mchtId,walletId,hqId,refType,refId,refSeq,`sequence`,
+                INSERT INTO TRX_WALLET(id,ownerType,mchtId,walletId,hqId,refType,refId,refSeq,`sequence`,
                                           trxType,dtlType,status,amount,depositAmt,withdrawnAmt,balance,balanceAfter,
                                           sender,summary,trxDay,trxDate,regId,regDay)
                 VALUES(?,'MCHT',?,?,?,'TRX_DEPOSIT',?,1,?,'입금','일반입금','성공',?,?,0,?,?,LEFT(?,24),?,?,?,?,?)
@@ -1079,7 +1079,7 @@ public final class WxDepositRps {
         String hqId = bankMap.getString("id");
         String key  = "WX:API:REFERENCE:HQ_ACCNT:BANK_ROW:" + hqId + ":" + bankMap.getLong("settingRev");
         SharedMap<String, Object> nameMap = WxDatabaseRps.fetchRow(key, WalletPolicy.REFERENCE_CACHE_SECONDS,
-                () -> WxDatabaseRps.select(db, "SELECT bankName FROM WX.HQ_ACCNT WHERE id=? FOR UPDATE", hqId));
+                () -> WxDatabaseRps.select(db, "SELECT bankName FROM HQ_ACCNT WHERE id=? FOR UPDATE", hqId));
         if (nameMap == null) throw new SQLException("잠근 모계좌를 찾을 수 없습니다.");
         return nameMap.getString("bankName");
     }
@@ -1096,13 +1096,13 @@ public final class WxDepositRps {
         String hqId   = bankMap.getString("id");
         long   before = bankMap.getLong("balance");
         changed(update(db, """
-                INSERT INTO WX.TRX_HQ(id,hqId,status,trxType,dtlType,refType,refId,amount,balance,balanceAfter,
+                INSERT INTO TRX_HQ(id,hqId,status,trxType,dtlType,refType,refId,amount,balance,balanceAfter,
                                       bankCd,bankName,sender,trxDay,trxDate,regId,regDay)
                 VALUES(?,?,'성공','입금','일반입금','TRX_DEPOSIT',?,?,?,?,?,?,LEFT(?,24),?,?,?,?)
                 """, IDUtils.getUnique("H"), hqId, depositId, amount, before, Math.addExact(before, amount),
                 bankMap.getString("bankCd"), bankMap.getString("bankName"), depositName, today, postedAt,
                 ACTOR, today));
-        if (update(db, "UPDATE WX.HQ_ACCNT SET balance=balance+? WHERE id=?", amount, hqId) != 1) {
+        if (update(db, "UPDATE HQ_ACCNT SET balance=balance+? WHERE id=?", amount, hqId) != 1) {
             throw new SQLException("모계좌 입금 반영에 실패했습니다.");
         }
         logger.debug("모계좌 입금 원장: hqId={}, before={}, amount={}", hqId, before, amount);
@@ -1112,7 +1112,7 @@ public final class WxDepositRps {
     private static SharedMap<String, Object> locked(Connection db, String id) throws SQLException {
 
         List<SharedMap<String, Object>> foundList = rows(db,
-                new Retrieve("WX.TRX_DEPOSIT")
+                new Retrieve("TRX_DEPOSIT")
                         .columns("id,mchtId,hqId,amount,status,depositName,sourceType")
                         .where("id=?")
                         .forUpdate().build(), id);
@@ -1130,7 +1130,7 @@ public final class WxDepositRps {
                                SharedMap<String, Object> afterMap) throws SQLException {
 
         changed(update(db, """
-                INSERT INTO WX.AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
+                INSERT INTO AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
                                      regId,regDay)
                 VALUES(?,?,'HQ',?,'TRX_DEPOSIT',?,?,?,?,NULLIF(?,''),?,?)
                 """, IDUtils.getRandom(32), merchant, action, ref, reason,

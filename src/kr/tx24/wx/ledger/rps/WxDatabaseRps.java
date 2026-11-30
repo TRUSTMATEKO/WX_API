@@ -13,24 +13,17 @@ import kr.tx24.lib.db.Retrieve;
 import kr.tx24.lib.redis.RedisUtils;
 import kr.tx24.lib.map.SharedMap;
 
-/** 보호된 INet 업무가 WX 카탈로그와 서울 시간 기준으로 DB 트랜잭션을 구성한다. */
+/** 보호된 INet 업무의 DB 트랜잭션을 구성한다. */
 public final class WxDatabaseRps {
 
     private WxDatabaseRps() {
 
     }
 
-    /** INet 업무: 기존 TX24_LIB 풀에서 WX 카탈로그 연결만 사용한다. */
+    /** INet 업무: 기존 TX24_LIB 풀의 연결을 쓴다. */
     public static Connection open() throws SQLException {
 
-        Connection db = DBFactory.get().getConnection();
-        try {
-            if (!"WX".equals(db.getCatalog())) throw new SQLException("WX 카탈로그 연결을 확인해 주세요.");
-            return db;
-        } catch (SQLException failure) {
-            db.close();
-            throw failure;
-        }
+        return DBFactory.get().getConnection();
     }
 
     /** INet 업무 트랜잭션: 고정 SQL과 바인딩 값으로 조회한다. */

@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.concurrent.TimeUnit;
 
-/** WX.CONFIG가 원본이며 Redis에는 변경 버전만 둔다. 서비스마다 사용할 열만 읽는다. */
+/** CONFIG가 원본이며 Redis에는 변경 버전만 둔다. 서비스마다 사용할 열만 읽는다. */
 public final class InternalApiConfig {
 
     public static final String VERSION_KEY = "WX:CONFIG:API:VERSION";
@@ -51,7 +51,7 @@ public final class InternalApiConfig {
     public synchronized SharedMap<String, Object> reload() {
 
         long                      now     = System.nanoTime();
-        RecordSet                 records = new Retrieve("WX.CONFIG").columns(columns).where("id", 1).select();
+        RecordSet                 records = new Retrieve("CONFIG").columns(columns).where("id", 1).select();
         SharedMap<String, Object> rowMap  = records == null ? null : records.getRow(0);
         if (rowMap == null || rowMap.getLong("apiConfigVersion") < 1) {
             throw new IllegalStateException("WX API 연동 설정을 확인해 주세요.");

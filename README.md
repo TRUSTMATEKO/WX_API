@@ -3,13 +3,13 @@
 Java 17, Ant, TX24_LIB 및 INet을 사용한다.
 
 TX24_LIB의 `kr.tx24.inet.server.INetServer`를 실행한다.
-`Router`가 `basePackage`(`kr.tx24.wx.api.ctl`) 아래 컨트롤러를 적재할 때 `WX.CONFIG.apiEnv`를 검증한다.
+`Router`가 `basePackage`(`kr.tx24.wx.api.ctl`) 아래 컨트롤러를 적재할 때 `CONFIG.apiEnv`를 검증한다.
 
 ## 연결 설정
 
-- 시스템 설정의 내부 연동 허용 IP와 인증키는 WX.CONFIG에서 읽는다. WX_ADM·WX_TASK·입금 통지 송신자가 사용한다. 두 호출자는 이 `port`를 각자 `conf/nlb.json`의 `WX_API` 그룹에 둔다. Redis 주소는 실행 스크립트가 `-DREDIS`로 준다.
+- 시스템 설정의 내부 연동 허용 IP와 인증키는 CONFIG에서 읽는다. WX_ADM·WX_TASK·입금 통지 송신자가 사용한다. 두 호출자는 이 `port`를 각자 `conf/nlb.json`의 `WX_API` 그룹에 둔다. Redis 주소는 실행 스크립트가 `-DREDIS`로 준다.
 - `host`와 `port`는 서버 설정이다. 게이트웨이 허용 IP와 기관 연동 환경(`test` 또는 `prod`)은 WX_ADM 시스템 설정에서 관리한다. 기동 시 기관 연동 환경을 확인할 수 없으면 프로세스가 종료된다.
-- NGINX에서는 `proxy_set_header X-Forwarded-For $remote_addr;`로 값을 덮어쓴다. WX_API는 TX24_HTTP가 기본 전달한 `remoteIp`를 Wallet의 `WX.WALLET_API_IPS`에 등록된 IPv4·IPv6 주소 또는 CIDR과 대조한다. 고객사 API 접속마다 `walletId`와 `remoteIp`를 INFO 로그에 기록하며, 확인할 수 없는 값은 `미확인`으로 기록한다.
+- NGINX에서는 `proxy_set_header X-Forwarded-For $remote_addr;`로 값을 덮어쓴다. WX_API는 TX24_HTTP가 기본 전달한 `remoteIp`를 Wallet의 `WALLET_API_IPS`에 등록된 IPv4·IPv6 주소 또는 CIDR과 대조한다. 고객사 API 접속마다 `walletId`와 `remoteIp`를 INFO 로그에 기록하며, 확인할 수 없는 값은 `미확인`으로 기록한다.
 - 배포 전후 점검은 `java -DPROC=WX_API -DCONF=<conf> -cp WX_API.jar ai/tools/VerifyWalletStartup.java`로 한다. 수신 포트를 열지 않고 설정·원장 연결·업무 스키마를 확인한다.
 - `ai/tools/verify-isolated.ps1`은 WX_API의 원장 연결을 점검하고 임시 루프백 포트에서 INet 수신과 경로 적재를 확인한다.
 
@@ -24,7 +24,7 @@ TX24_LIB의 `kr.tx24.inet.server.INetServer`를 실행한다.
 
 ## 예금주 조회 기관 설정
 
-`apiEnv=test`에서는 예금주 조회를 접수하면 기관 설정 조회와 외부 통신을 생략하고 `테스트예금주`를 반환한다. `prod`에서는 모든 고객사가 `WX.CONFIG`의 `id=1` 행에 지정된 계약으로 운영망에 연결한다. 운영 기관별로 다음 값을 설정한다.
+`apiEnv=test`에서는 예금주 조회를 접수하면 기관 설정 조회와 외부 통신을 생략하고 `테스트예금주`를 반환한다. `prod`에서는 모든 고객사가 `CONFIG`의 `id=1` 행에 지정된 계약으로 운영망에 연결한다. 운영 기관별로 다음 값을 설정한다.
 
 운영 예금주 조회의 기관 통신 제한시간은 연결과 재시도를 포함해 총 15초다. 운영 송금의 기관 통신 제한시간은 연결을 포함해 총 30초다.
 

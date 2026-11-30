@@ -78,7 +78,7 @@ public final class WxInvoiceRps {
     private static SharedMap<String, Object> post(Connection db, String id, int billDay, String reason,
             String actor, String accessIp) throws SQLException {
 
-        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WX.STL_MONTH")
+        List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("STL_MONTH")
                 .columns("id,mchtId,baseMonth,status,billDay,totalAmt")
                 .where("id=?")
                 .forUpdate().build(), id);
@@ -97,7 +97,7 @@ public final class WxInvoiceRps {
 
         LocalDateTime now = WxPostingRps.postingTime(db);
         if (update(db, """
-                UPDATE WX.STL_MONTH SET status='청구',billDay=?,billedAt=?,billedBy=?
+                UPDATE STL_MONTH SET status='청구',billDay=?,billedAt=?,billedBy=?
                  WHERE id=? AND status='대기'
                 """, billDay, now, actor, id) != 1) {
             // 다른 운영자가 같은 순간에 처리했다. 돌려보내고 화면이 다시 조회하게 한다.
@@ -106,7 +106,7 @@ public final class WxInvoiceRps {
 
         // 자금 처리와 같은 형식으로 변경 전후와 접속 IP 를 남긴다.
         update(db, """
-                INSERT INTO WX.AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
+                INSERT INTO AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
                                      regId,regDay)
                 VALUES(?,?,'HQ','INVOICE_BILL','STL_MONTH',?,?,?,?,NULLIF(?,''),?,?)
                 """, IDUtils.getRandom(32), invoiceMap.getString("mchtId"), id, reason,

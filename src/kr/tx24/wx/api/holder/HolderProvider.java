@@ -10,7 +10,7 @@ import kr.tx24.wx.api.Acquirer;
 import kr.tx24.wx.api.WalletException;
 import kr.tx24.wx.api.WalletPolicy;
 
-/** WX.CONFIG의 시스템 계약 한 건으로 수취 계좌의 예금주를 조회한다. */
+/** CONFIG의 시스템 계약 한 건으로 수취 계좌의 예금주를 조회한다. */
 public interface HolderProvider {
 
     SharedMap<String, Object> holder(String bank, String account) throws Exception;

@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * WX.CONFIG의 기관 환경을 기동 시 확정하고 내부 연동 설정을 제공한다.
+ * CONFIG의 기관 환경을 기동 시 확정하고 내부 연동 설정을 제공한다.
  * INet 경로를 적재할 때 이 클래스를 초기화한다.
  */
 public final class WalletConfig {
@@ -59,19 +59,19 @@ public final class WalletConfig {
 
         RecordSet records;
         try {
-            records = new Retrieve("WX.CONFIG").column("apiEnv").limit(2).select();
+            records = new Retrieve("CONFIG").column("apiEnv").limit(2).select();
         } catch (RuntimeException failure) {
-            throw new IllegalStateException("WX.CONFIG에서 apiEnv를 읽을 수 없습니다.", failure);
+            throw new IllegalStateException("CONFIG에서 apiEnv를 읽을 수 없습니다.", failure);
         }
 
         SharedMap<String, Object> rowMap = records == null ? null : records.getRow(0);
         if (rowMap == null || records.getRow(1) != null) {
-            throw new IllegalStateException("WX.CONFIG 설정 행이 정확히 하나여야 합니다.");
+            throw new IllegalStateException("CONFIG 설정 행이 정확히 하나여야 합니다.");
         }
 
         String env = rowMap.getString("apiEnv");
         if (!"test".equals(env) && !"prod".equals(env)) {
-            throw new IllegalStateException("WX.CONFIG.apiEnv에 test 또는 prod를 설정하세요.");
+            throw new IllegalStateException("CONFIG.apiEnv에 test 또는 prod를 설정하세요.");
         }
         return env;
     }

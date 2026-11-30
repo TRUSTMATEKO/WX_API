@@ -55,7 +55,7 @@ public final class NotificationUtils {
             if ("alert.receiver".equals(column)) {
                 phones = System.getProperty("alert.receiver", "");
             } else {
-                RecordSet records = new Retrieve().table("WX.CONFIG").columns(column).where("id", 1).select();
+                RecordSet records = new Retrieve().table("CONFIG").columns(column).where("id", 1).select();
                 if (records == null) throw new IllegalStateException("알림 설정 조회 실패");
                 SharedMap<String, Object> configMap = records.getRow(0);
                 if (configMap == null) return;

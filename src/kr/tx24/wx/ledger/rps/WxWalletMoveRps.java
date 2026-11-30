@@ -95,15 +95,15 @@ public final class WxWalletMoveRps {
                                                    String accessIp) throws SQLException {
 
         // 같은 요청번호는 한 번만 처리한다. 두 분개가 모두 이 번호를 참조한다.
-        List<SharedMap<String, Object>> existsList = rows(db, "SELECT id FROM WX.TRX_WALLET WHERE refType='WALLET_MOVE' AND refId=? LIMIT 1", track);
+        List<SharedMap<String, Object>> existsList = rows(db, "SELECT id FROM TRX_WALLET WHERE refType='WALLET_MOVE' AND refId=? LIMIT 1", track);
         if (!existsList.isEmpty()) {
             logger.info("Wallet 이전 요청번호 중복: trackId={}, id={}", track, existsList.get(0).getString("id"));
             throw new LedgerEx(LedgerCode.CONFLICT, "이미 처리된 요청번호입니다.");
         }
 
-        List<SharedMap<String, Object>> walletsList = rows(db, new Retrieve("WX.WALLET w")
+        List<SharedMap<String, Object>> walletsList = rows(db, new Retrieve("WALLET w")
                 .columns("w.id,w.mchtId,w.hqId,b.balance,b.held,b.available")
-                .joinInner("WX.WALLET_BALANCE b", "b.walletId=w.id")
+                .joinInner("WALLET_BALANCE b", "b.walletId=w.id")
                 .where("w.id=? AND w.mchtId=? AND w.ownerType='MCHT' AND w.status='사용'")
                 .forUpdate().build(), walletId, company);
         if (walletsList.size() != 1) throw new LedgerEx(LedgerCode.CONFLICT, "고객사 Wallet 사용 상태를 확인해 주세요.");
@@ -141,7 +141,7 @@ public final class WxWalletMoveRps {
                 collecting ? "본사차감" : "본사지급", track, company, walletId, hqId, amount, actor);
 
         // 잔액은 트리거가 반영했으므로 확정 후 값을 다시 읽어 응답에 담는다.
-        List<SharedMap<String, Object>> balanceList = rows(db, "SELECT balance,available FROM WX.WALLET_BALANCE WHERE walletId=?", walletId);
+        List<SharedMap<String, Object>> balanceList = rows(db, "SELECT balance,available FROM WALLET_BALANCE WHERE walletId=?", walletId);
         return SharedMap.<String, Object>of()
                 .add("trackId", track)
                 .add("mchtId", company)
@@ -169,12 +169,12 @@ public final class WxWalletMoveRps {
         long   before   = walletMap.getLong("balance");
         long   after    = Math.addExact(before, delta);
         // 잔액은 잠근 WALLET_BALANCE 가 기준이다. 순번만 Wallet 단위 최대값에서 이어 붙인다.
-        long next = rows(db, "SELECT COALESCE(MAX(`sequence`),0)+1 AS nextSequence FROM WX.TRX_WALLET WHERE walletId=?",
+        long next = rows(db, "SELECT COALESCE(MAX(`sequence`),0)+1 AS nextSequence FROM TRX_WALLET WHERE walletId=?",
                 walletId).get(0).getLong("nextSequence");
         String id = IDUtils.getUnique("T");
         int day = WxPostingRps.businessDay(postedAt);
         update(db, """
-                INSERT INTO WX.TRX_WALLET(id,ownerType,mchtId,walletId,hqId,refType,refId,refSeq,`sequence`,
+                INSERT INTO TRX_WALLET(id,ownerType,mchtId,walletId,hqId,refType,refId,refSeq,`sequence`,
                                           trxType,dtlType,status,amount,depositAmt,withdrawnAmt,balance,balanceAfter,
                                           note,summary,trxDay,trxDate,regId,regDay)
                 VALUES(?,'MCHT',?,?,?,'WALLET_MOVE',?,1,?,?,?,'성공',?,?,?,?,?,?,?,?,?,?,?)
@@ -192,7 +192,7 @@ public final class WxWalletMoveRps {
                                SharedMap<String, Object> afterMap) throws SQLException {
 
         update(db, """
-                INSERT INTO WX.AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
+                INSERT INTO AUDIT(id,mchtId,unit,action,refType,refId,reason,beforeJson,afterJson,accessIp,
                                      regId,regDay)
                 VALUES(?,?,'HQ',?,'TRX_WALLET',LEFT(?,32),?,?,?,?,?,?)
                 """, IDUtils.getRandom(32), company, action, ref, reason,

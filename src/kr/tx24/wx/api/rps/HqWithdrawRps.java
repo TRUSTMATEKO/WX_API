@@ -27,7 +27,7 @@ import kr.tx24.wx.api.Acquirer;
 public final class HqWithdrawRps {
 
     private static final Charset BANK_CHARSET = Charset.forName("KSC5601");
-    private static final String TABLE = "WX.TRX_HQ_WITHDRAW";
+    private static final String TABLE = "TRX_HQ_WITHDRAW";
 
     /** 본사 출금의 재접수 여부를 확인하고 신규 건의 Wallet 선차감과 모계좌 예약을 기록한다. */
     public SharedMap<String, Object> accept(SharedMap<String, Object> inMap) throws SQLException {
@@ -42,21 +42,21 @@ public final class HqWithdrawRps {
             tx.begin();
 
             // 모계좌와 본사 Wallet을 먼저 잠가 출금 가능액 확인과 선차감 사이에 잔액이 바뀌지 않게 한다.
-            SharedMap<String, Object> bankMap = tx.select(new Retrieve("WX.HQ_ACCNT")
+            SharedMap<String, Object> bankMap = tx.select(new Retrieve("HQ_ACCNT")
                     .columns("id hqId,acq,acqId acqSid,bankCd acqBankCd,accntNo acqAccount,key2 acqKey2")
                     .column("alarmBalance,withdrawBankCd bankCd,withdrawAccntNo accntNo,withdrawAccntNoEnc cipher")
                     .column("withdrawHolder holder,settingRev,status")
-                    .column("COALESCE((SELECT MAX(t.idx) FROM WX.TRX_HQ t WHERE t.hqId=HQ_ACCNT.id),0) balanceRevision")
+                    .column("COALESCE((SELECT MAX(t.idx) FROM TRX_HQ t WHERE t.hqId=HQ_ACCNT.id),0) balanceRevision")
                     .where("id=?")
                     .forUpdate().build(), hqId).getRow(0);
-            SharedMap<String, Object> walletMap = tx.select(new Retrieve("WX.WALLET w")
+            SharedMap<String, Object> walletMap = tx.select(new Retrieve("WALLET w")
                     .columns("w.id,b.balance")
-                    .joinInner("WX.WALLET_BALANCE b", "b.walletId=w.id")
+                    .joinInner("WALLET_BALANCE b", "b.walletId=w.id")
                     .where("w.hqWalletHqId=? AND w.status='사용'")
                     .forUpdate().build(), hqId).getRow(0);
 
             // 접수 중 권한 변경을 막되 같은 관리자의 다른 출금도 권한을 확인할 수 있게 한다.
-            SharedMap<String, Object> operatorMap = tx.select(new Retrieve("WX.USER_ADMIN")
+            SharedMap<String, Object> operatorMap = tx.select(new Retrieve("USER_ADMIN")
                     .columns("id")
                     .where("id=? AND status='사용' AND `2faStatus`='사용' AND role BETWEEN 0 AND 1")
                     .lockInShareMode().build(), inMap.getString("userId")).getRow(0);
@@ -66,7 +66,7 @@ public final class HqWithdrawRps {
 
             // 같은 요청의 재접수는 저장된 상태만 반환한다. 요청번호를 다른 출금에 재사용하면 거절한다.
             SharedMap<String, Object> previousMap = tx.select(
-                    new Retrieve("WX.TRX_HQ_WITHDRAW")
+                    new Retrieve("TRX_HQ_WITHDRAW")
                             .where("id=?")
                             .forUpdate().build(), id).getRow(0);
             if (previousMap != null) {
@@ -77,7 +77,7 @@ public final class HqWithdrawRps {
                 }
                 if (fee) {
                     SharedMap<String, Object> detailMap = tx.select(
-                            "SELECT detailId FROM WX.HQ_WITHDRAW_FEE WHERE withdrawId=? AND detailId=?",
+                            "SELECT detailId FROM HQ_WITHDRAW_FEE WHERE withdrawId=? AND detailId=?",
                             id, inMap.getString("detailId")).getRow(0);
                     if (detailMap == null) {
                         throw refused("출금 대상이 다릅니다.");
@@ -120,14 +120,14 @@ public final class HqWithdrawRps {
                     SELECT CASE WHEN firmStopStart IS NULL AND firmStopEnd IS NULL THEN 1
                         WHEN firmStopStart<firmStopEnd THEN NOT (? >= firmStopStart AND ? < firmStopEnd)
                         WHEN firmStopStart>firmStopEnd THEN (? >= firmStopEnd AND ? < firmStopStart)
-                        ELSE 0 END openFlag FROM WX.CONFIG WHERE id=1
+                        ELSE 0 END openFlag FROM CONFIG WHERE id=1
                     """, hhmm, hhmm, hhmm, hhmm).getRow(0);
             if (configMap == null || configMap.getInt("openFlag") != 1) {
                 throw refused("송금 접수 중지 시간입니다.");
             }
             int                       today    = Integer.parseInt(DateUtils.toString(postedAt.toLocalDate()));
             String                    walletId = walletMap.getString("id");
-            SharedMap<String, Object> fundsMap = tx.select("SELECT * FROM WX.V_HQ_WITHDRAW_LIMIT WHERE hqId=?", hqId).getRow(0);
+            SharedMap<String, Object> fundsMap = tx.select("SELECT * FROM V_HQ_WITHDRAW_LIMIT WHERE hqId=?", hqId).getRow(0);
             if (fundsMap == null || amount > fundsMap.getLong(fee ? "payable" : "manualPayable")) {
                 throw refused("출금 가능액이 부족합니다.");
             }
@@ -140,8 +140,8 @@ public final class HqWithdrawRps {
                     throw refused("전일까지 반영된 과금액만 출금할 수 있습니다.");
                 }
                 detailsList = tx.select("""
-                        SELECT f.detailId,f.totalAmt,m.editRev FROM WX.V_HQ_WITHDRAW_FEE f
-                          JOIN WX.MCHT m ON m.mchtId=f.mchtId
+                        SELECT f.detailId,f.totalAmt,m.editRev FROM V_HQ_WITHDRAW_FEE f
+                          JOIN MCHT m ON m.mchtId=f.mchtId
                          WHERE f.baseDay=? AND f.mchtId=? AND f.hqId=? AND f.hqWalletId=? AND f.withdrawId IS NULL
                         """, inMap.getInt("baseDay"), inMap.getString("mchtId"), hqId, walletId).getRows();
                 String  detailId = inMap.getString("detailId");
@@ -189,16 +189,16 @@ public final class HqWithdrawRps {
                     .record("regDate", DateUtils.toTimestamp(postedAt)));
             for (SharedMap<String, Object> detailMap : detailsList) {
                 tx.insert(new Create()
-                        .table("WX.HQ_WITHDRAW_FEE")
+                        .table("HQ_WITHDRAW_FEE")
                         .record("withdrawId", id)
                         .record("detailId", detailMap.getString("detailId")));
             }
 
             // 앞서 잠근 Wallet의 다음 순번으로 차감 전후 잔액을 기록한다.
-            long sequence = tx.select("SELECT COALESCE(MAX(`sequence`),0)+1 seq FROM WX.TRX_WALLET WHERE walletId=?", walletId)
+            long sequence = tx.select("SELECT COALESCE(MAX(`sequence`),0)+1 seq FROM TRX_WALLET WHERE walletId=?", walletId)
                     .getRowFirst().getLong("seq");
             tx.insert(new Create()
-                    .table("WX.TRX_WALLET")
+                    .table("TRX_WALLET")
                     .record("id", IDUtils.getUnique("T"))
                     .record("walletId", walletId)
                     .record("ownerType", "HQ")
@@ -223,10 +223,10 @@ public final class HqWithdrawRps {
                     .record("regDay", today)
                     .record("regDate", DateUtils.toTimestamp(postedAt))
                     .record("regId", inMap.getString("userId")));
-            changed(tx.update("UPDATE WX.HQ_ACCNT SET reservedAmt=reservedAmt+? WHERE id=?", amount, hqId));
+            changed(tx.update("UPDATE HQ_ACCNT SET reservedAmt=reservedAmt+? WHERE id=?", amount, hqId));
             if (!fee) {
                 changed(tx.update("""
-                        INSERT INTO WX.AUDIT(id,unit,action,refType,refId,reason,regId,regDay)
+                        INSERT INTO AUDIT(id,unit,action,refType,refId,reason,regId,regDay)
                         VALUES(?,'HQ','HQ_MANUAL_WITHDRAW','TRX_HQ_WITHDRAW',?,?,?,?)
                         """, IDUtils.getRandom(32), DBUtils.cut(id, 32), inMap.getString("reason"),
                         inMap.getString("userId"), today));
@@ -247,7 +247,7 @@ public final class HqWithdrawRps {
 
         String key = "WX:API:REFERENCE:MCHT:ROW:" + mchtId + ":" + revision;
         SharedMap<String, Object> nameMap = WxDatabaseRps.fetchRow(key, WalletPolicy.REFERENCE_CACHE_SECONDS,
-                () -> tx.select("SELECT name FROM WX.MCHT WHERE mchtId=? AND editRev=?", mchtId, revision));
+                () -> tx.select("SELECT name FROM MCHT WHERE mchtId=? AND editRev=?", mchtId, revision));
         return nameMap == null ? null : nameMap.getString("name");
     }
 
@@ -289,19 +289,19 @@ public final class HqWithdrawRps {
             tx.begin(db);
 
             // 접수와 같은 순서로 모계좌를 잠근 다음 출금 건의 최신 상태를 확인한다.
-            SharedMap<String, Object> ownerMap = tx.select("SELECT hqId FROM WX.TRX_HQ_WITHDRAW WHERE id=?", id).getRow(0);
+            SharedMap<String, Object> ownerMap = tx.select("SELECT hqId FROM TRX_HQ_WITHDRAW WHERE id=?", id).getRow(0);
             if (ownerMap == null) {
                 throw refused("출금을 찾을 수 없습니다.");
             }
             String                    hqId    = ownerMap.getString("hqId");
-            SharedMap<String, Object> bankMap = tx.select(new Retrieve("WX.HQ_ACCNT")
+            SharedMap<String, Object> bankMap = tx.select(new Retrieve("HQ_ACCNT")
                     .columns("balance")
                     .where("id=?")
                     .forUpdate().build(), hqId).getRow(0);
             if (bankMap == null) {
                 throw refused("모계좌를 찾을 수 없습니다.");
             }
-            SharedMap<String, Object> rowMap = tx.select(new Retrieve("WX.TRX_HQ_WITHDRAW")
+            SharedMap<String, Object> rowMap = tx.select(new Retrieve("TRX_HQ_WITHDRAW")
                     .where("id=?")
                     .forUpdate().build(), id).getRow(0);
             if (rowMap == null) {
@@ -318,7 +318,7 @@ public final class HqWithdrawRps {
             LocalDateTime postedAt = postingTime(tx);
             if (!current.equals(status)) {
                 changed(tx.update(new Update()
-                        .table("WX.TRX_WALLET")
+                        .table("TRX_WALLET")
                         .record("status", status)
                         .record("resultCd", DBUtils.cut(code, 12))
                         .record("resultMsg", DBUtils.cut(message, 128))
@@ -330,12 +330,12 @@ public final class HqWithdrawRps {
             if (!"미확인".equals(status)) {
                 long    before  = bankMap.getLong("balance");
                 boolean success = "성공".equals(status);
-                changed(tx.update("UPDATE WX.HQ_ACCNT SET reservedAmt=reservedAmt-?,balance=balance-? WHERE id=? AND reservedAmt>=?",
+                changed(tx.update("UPDATE HQ_ACCNT SET reservedAmt=reservedAmt-?,balance=balance-? WHERE id=? AND reservedAmt>=?",
                         amount, success ? amount : 0, hqId, amount));
                 if (success) {
                     int day = Integer.parseInt(DateUtils.toString(postedAt.toLocalDate()));
                     tx.update(new Update()
-                            .table("WX.TRX_WALLET")
+                            .table("TRX_WALLET")
                             .record("hqBalanceBef", before)
                             .record("hqBalanceAft", Math.subtractExact(before, amount))
                             .record("acqTrxId", rowMap.getString("bankTrxId"))
@@ -344,7 +344,7 @@ public final class HqWithdrawRps {
                             .where("refType", "TRX_HQ_WITHDRAW")
                             .where("refId", id));
                     tx.insert(new Create()
-                            .table("WX.TRX_HQ")
+                            .table("TRX_HQ")
                             .record("id", IDUtils.getUnique("H"))
                             .record("hqId", hqId)
                             .record("refType", "TRX_HQ_WITHDRAW")
@@ -372,11 +372,11 @@ public final class HqWithdrawRps {
                     }
                 } else {
                     // 실패한 출금에 점유된 과금 상세는 다시 출금 대상으로 돌려준다.
-                    tx.update("UPDATE WX.HQ_WITHDRAW_FEE SET active=NULL WHERE withdrawId=?", id);
+                    tx.update("UPDATE HQ_WITHDRAW_FEE SET active=NULL WHERE withdrawId=?", id);
                 }
             }
             tx.update("""
-                    UPDATE WX.TRX_HQ_WITHDRAW SET status=?,responseCode=?,message=?,checkedAt=?,
+                    UPDATE TRX_HQ_WITHDRAW SET status=?,responseCode=?,message=?,checkedAt=?,
                            settledAt=IF(?='미확인',NULL,?) WHERE id=?
                     """, status, DBUtils.cut(code, 24), DBUtils.cut(message, 128),
                     DateUtils.toTimestamp(postedAt), status, DateUtils.toTimestamp(postedAt), id);
@@ -400,8 +400,8 @@ public final class HqWithdrawRps {
 
         RecordSet result = new Retrieve().select("""
                 SELECT x.id,x.status,x.bankTrxId,x.hqId,x.acqSid,x.sourceBank acqBankCd,x.sourceAccount acqAccount,
-                       h.key2 acqKey2,h.acq,h.alarmBalance FROM WX.TRX_HQ_WITHDRAW x
-                  LEFT JOIN WX.HQ_ACCNT h ON h.id=x.hqId AND h.acqId=x.acqSid AND h.bankCd=x.sourceBank AND h.accntNo=x.sourceAccount
+                       h.key2 acqKey2,h.acq,h.alarmBalance FROM TRX_HQ_WITHDRAW x
+                  LEFT JOIN HQ_ACCNT h ON h.id=x.hqId AND h.acqId=x.acqSid AND h.bankCd=x.sourceBank AND h.accntNo=x.sourceAccount
                  WHERE x.status IN ('접수','처리중','미확인') AND x.regDate<NOW()-INTERVAL 2 MINUTE
                    AND (x.checkedAt IS NULL OR x.checkedAt<=NOW()-INTERVAL 2 MINUTE)
                  ORDER BY COALESCE(x.checkedAt,x.regDate),x.id LIMIT ?
@@ -416,7 +416,7 @@ public final class HqWithdrawRps {
     public boolean claimRecovery(String id, String status) {
 
         return new Update().update("""
-                UPDATE WX.TRX_HQ_WITHDRAW SET checkedAt=NOW()
+                UPDATE TRX_HQ_WITHDRAW SET checkedAt=NOW()
                  WHERE id=? AND status=? AND regDate<NOW()-INTERVAL 2 MINUTE
                    AND (checkedAt IS NULL OR checkedAt<=NOW()-INTERVAL 2 MINUTE)
                 """, id, status) == 1;

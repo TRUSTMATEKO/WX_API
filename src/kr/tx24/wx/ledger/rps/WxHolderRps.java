@@ -56,7 +56,7 @@ public final class WxHolderRps {
         }
         int day = WxPostingRps.businessDay(now);
 
-        List<SharedMap<String, Object>> existsList = rows(db, "SELECT trxId,status FROM WX.TRX_HOLDER WHERE mchtId=? AND trackId=?", company, track);
+        List<SharedMap<String, Object>> existsList = rows(db, "SELECT trxId,status FROM TRX_HOLDER WHERE mchtId=? AND trackId=?", company, track);
         if (!existsList.isEmpty()) {
             logger.info("예금주 조회 요청번호 중복: mchtId={}, trackId={}, trxId={}, status={}", company, track,
                     existsList.get(0).getString("trxId"), existsList.get(0).getString("status"));
@@ -65,7 +65,7 @@ public final class WxHolderRps {
 
         List<SharedMap<String, Object>> walletList = rows(db, """
                 SELECT w.id,w.mchtId,w.hqId
-                  FROM WX.WALLET w
+                  FROM WALLET w
                  WHERE w.id=? AND w.mchtId=? AND w.ownerType='MCHT' AND w.status='사용' AND w.apiStatus='사용'
                 """, walletId, company);
         if (walletList.size() != 1) throw new LedgerEx(LedgerCode.WALLET_UNAVAILABLE, "Wallet 사용 상태를 확인해 주세요.");
@@ -77,7 +77,7 @@ public final class WxHolderRps {
         String masked = WxMerchantRps.maskedAccount(accntNo);
 
         update(db, """
-                INSERT INTO WX.TRX_HOLDER(trxId,mchtId,walletId,ioId,trackId,requestHash,bankCd,bankName,
+                INSERT INTO TRX_HOLDER(trxId,mchtId,walletId,ioId,trackId,requestHash,bankCd,bankName,
                                           accntNo,accntNoEnc,status,feeAmt,feeRateIdx,feeTarget,regId,regDay,regDate)
                 VALUES(?,?,?,?,?,?,?,?,?,?,'접수',?,?,0,'WX_API',?,?)
                 """, trxId, company, walletId, inMap.getString("ioId"), track, inMap.getString("requestHash"),
@@ -113,7 +113,7 @@ public final class WxHolderRps {
         try (Connection db = WxDatabaseRps.open()) {
             db.setAutoCommit(false);
             try {
-                List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("WX.TRX_HOLDER")
+                List<SharedMap<String, Object>> foundList = rows(db, new Retrieve("TRX_HOLDER")
                         .columns("trxId,mchtId,status,feeAmt")
                         .where("trxId=?")
                         .forUpdate().build(),
@@ -129,7 +129,7 @@ public final class WxHolderRps {
                             .add("changed", false);
                 }
                 int changed = update(db, """
-                        UPDATE WX.TRX_HOLDER SET status=?,responseCode=?,
+                        UPDATE TRX_HOLDER SET status=?,responseCode=?,
                                feeTarget=CASE WHEN ? IN ('성공','불일치') AND feeAmt>0 THEN 1 ELSE 0 END,udtDate=NOW()
                          WHERE trxId=? AND status='접수'
                         """, outcome, inMap.getString("responseCode"), outcome, trxId);
@@ -156,7 +156,7 @@ public final class WxHolderRps {
 
         List<SharedMap<String, Object>> appliedList = rows(db, """
                 SELECT idx,holderUnitAmt
-                  FROM WX.MCHT_FEE WHERE mchtId=? AND applyDay<=? AND status='사용'
+                  FROM MCHT_FEE WHERE mchtId=? AND applyDay<=? AND status='사용'
                  ORDER BY applyDay DESC LIMIT 1
                 """, company, day);
         if (appliedList.isEmpty()) {

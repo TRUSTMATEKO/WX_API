@@ -29,9 +29,9 @@ public final class HqWalletUtils {
         long before;
         long available;
         long previous;
-        String lock = new Retrieve("WX.WALLET w")
+        String lock = new Retrieve("WALLET w")
                 .columns("w.id,b.balance,b.available,b.lastWalletIdx")
-                .joinInner("WX.WALLET_BALANCE b", "b.walletId=w.id")
+                .joinInner("WALLET_BALANCE b", "b.walletId=w.id")
                 .where("w.hqWalletHqId=?")
                 .forUpdate().build();
         try (PreparedStatement query = db.prepareStatement(lock)) {
@@ -55,7 +55,7 @@ public final class HqWalletUtils {
         long after = Math.addExact(before, delta);
         // 잔액은 잠근 WALLET_BALANCE 가 기준이다. 순번만 Wallet 단위 최대값에서 이어 붙인다.
         long sequence;
-        try (PreparedStatement query = db.prepareStatement("SELECT COALESCE(MAX(`sequence`),0)+1 FROM WX.TRX_WALLET WHERE walletId=?")) {
+        try (PreparedStatement query = db.prepareStatement("SELECT COALESCE(MAX(`sequence`),0)+1 FROM TRX_WALLET WHERE walletId=?")) {
             query.setString(1, wallet);
             try (ResultSet row = query.executeQuery()) {
                 if (!row.next()) throw new SQLException("본사 Wallet 원장 순번을 확인하세요.");
@@ -71,7 +71,7 @@ public final class HqWalletUtils {
             default -> "일반";
         } + (delta > 0 ? "입금" : "출금");
         int day = Integer.parseInt(DateUtils.toString(postedAt.toLocalDate()));
-        String insert = "INSERT INTO WX.TRX_WALLET(id,ownerType,walletId,hqId,refType,refId,refSeq,`sequence`,trxType,dtlType,"
+        String insert = "INSERT INTO TRX_WALLET(id,ownerType,walletId,hqId,refType,refId,refSeq,`sequence`,trxType,dtlType,"
                 + "amount,depositAmt,withdrawnAmt,balance,balanceAfter,trxDay,trxDate,regId,regDay) "
                 + "VALUES(?,'HQ',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement query = db.prepareStatement(insert)) {

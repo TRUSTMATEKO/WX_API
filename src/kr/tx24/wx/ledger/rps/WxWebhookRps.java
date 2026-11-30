@@ -83,7 +83,7 @@ public final class WxWebhookRps {
         }
 
         List<SharedMap<String, Object>> hooksList = rows(db, """
-                SELECT idx,endpoint FROM WX.WALLET_HOOK
+                SELECT idx,endpoint FROM WALLET_HOOK
                  WHERE walletId=? AND status='사용'
                  ORDER BY idx
                 """, walletId);
@@ -106,7 +106,7 @@ public final class WxWebhookRps {
             long hookIdx = hookMap.getLong("idx");
             try {
                 update(db, """
-                        INSERT INTO WX.TRX_WEBHOOK(id,mchtId,walletId,hookIdx,trxId,eventType,dedupKey,endpoint,
+                        INSERT INTO TRX_WEBHOOK(id,mchtId,walletId,hookIdx,trxId,eventType,dedupKey,endpoint,
                                                    payloadEnc,status,generation,attemptCnt,regId,regDay,regDate)
                         VALUES(?,?,?,?,?,?,?,?,?,'대기',0,0,'WX_API',?,?)
                         """, hookId, transferMap.get("mchtId"), walletId, hookIdx, trxId, eventType, dedupKey,
@@ -114,7 +114,7 @@ public final class WxWebhookRps {
             } catch (SQLException failure) {
                 // 동일 수신처·이벤트가 이미 적재된 경우만 건너뛴다. ID 충돌 등 다른 오류는 전파한다.
                 if (failure.getErrorCode() != 1062 || rows(db, """
-                        SELECT id FROM WX.TRX_WEBHOOK WHERE hookIdx=? AND dedupKey=? LOCK IN SHARE MODE
+                        SELECT id FROM TRX_WEBHOOK WHERE hookIdx=? AND dedupKey=? LOCK IN SHARE MODE
                         """, hookIdx, dedupKey).isEmpty()) throw failure;
                 continue;
             }
@@ -169,7 +169,7 @@ public final class WxWebhookRps {
 
         try (Connection db = WxDatabaseRps.open()) {
             int changed = update(db, """
-                    UPDATE WX.TRX_WEBHOOK
+                    UPDATE TRX_WEBHOOK
                        SET status='대기',generation=generation+1,attemptCnt=0,sentAt=NULL,
                            httpStatus=NULL,resultMsg=NULL,elapsedMs=0
                      WHERE id=? AND status<>'대기'
@@ -188,11 +188,11 @@ public final class WxWebhookRps {
 
         try (Connection db = WxDatabaseRps.open()) {
             int changed = update(db, """
-                    UPDATE WX.TRX_WEBHOOK T
-                      JOIN WX.USER U ON U.mchtId=T.mchtId AND U.id=? AND U.unit='mcht' AND U.role=0 AND U.status='사용'
-                      JOIN WX.MCHT M ON M.mchtId=T.mchtId AND M.status='사용'
-                      JOIN WX.WALLET W ON W.id=T.walletId AND W.mchtId=T.mchtId AND W.ownerType='MCHT'
-                      JOIN WX.WALLET_HOOK H ON H.idx=T.hookIdx AND H.walletId=W.id
+                    UPDATE TRX_WEBHOOK T
+                      JOIN USER U ON U.mchtId=T.mchtId AND U.id=? AND U.unit='mcht' AND U.role=0 AND U.status='사용'
+                      JOIN MCHT M ON M.mchtId=T.mchtId AND M.status='사용'
+                      JOIN WALLET W ON W.id=T.walletId AND W.mchtId=T.mchtId AND W.ownerType='MCHT'
+                      JOIN WALLET_HOOK H ON H.idx=T.hookIdx AND H.walletId=W.id
                        AND H.status='사용' AND BINARY H.endpoint=BINARY T.endpoint
                        SET T.status='대기',T.generation=T.generation+1,T.attemptCnt=0,T.sentAt=NULL,
                            T.httpStatus=NULL,T.resultMsg=NULL,T.elapsedMs=0

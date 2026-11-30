@@ -59,9 +59,9 @@ public final class WalletZone {
      */
     public static void warmUp() {
 
-        RecordSet records = new Retrieve().select("SELECT ip FROM WX.API_IP_BLACK WHERE status='사용'"
+        RecordSet records = new Retrieve().select("SELECT ip FROM API_IP_BLACK WHERE status='사용'"
                 + " AND (expiresAt IS NULL OR expiresAt>NOW())");
-        if (records == null) throw new IllegalStateException("WX.API_IP_BLACK 조회를 확인하세요.");
+        if (records == null) throw new IllegalStateException("API_IP_BLACK 조회를 확인하세요.");
         apply(records);
         logger.info("API 차단 목록 확인: count={}", deniedCount);
     }
@@ -104,7 +104,7 @@ public final class WalletZone {
         if (now < retryAt) return denied;
 
         try {
-            RecordSet records = new Retrieve().select("SELECT ip FROM WX.API_IP_BLACK WHERE status='사용'"
+            RecordSet records = new Retrieve().select("SELECT ip FROM API_IP_BLACK WHERE status='사용'"
                     + " AND (expiresAt IS NULL OR expiresAt>NOW())");
             if (records == null) throw new IllegalStateException("차단 목록 조회 결과가 없습니다.");
             apply(records);
