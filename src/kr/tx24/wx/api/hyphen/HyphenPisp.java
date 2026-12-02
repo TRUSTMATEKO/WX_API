@@ -9,7 +9,6 @@ import kr.tx24.lib.lang.DateUtils;
 import kr.tx24.lib.map.LinkedMap;
 import kr.tx24.lib.map.MapFactory;
 import kr.tx24.lib.map.TypeRegistry;
-import kr.tx24.lib.mapper.JacksonUtils;
 import kr.tx24.lib.redis.RedisUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -164,9 +163,6 @@ public class HyphenPisp {
         }
 
 
-
-
-        logger.info("[{}]", JacksonUtils.get().toJson(head));
 
 
         byte[] request = head.get(data.get());
@@ -455,7 +451,7 @@ public class HyphenPisp {
 
 
         byte[] request = head.get(data.get());
-        logger.info("[{}]", new String(request));
+        logger.info("기관 집계 조회 전문 길이: {}", request.length);
         byte[] response = execute(request);
 
         KRWHead resHead = new KRWHead(response);

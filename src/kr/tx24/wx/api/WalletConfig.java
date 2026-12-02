@@ -1,7 +1,5 @@
 package kr.tx24.wx.api;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.LoggerContext;
 import kr.tx24.inet.conf.INetConfigLoader;
 import kr.tx24.lib.db.RecordSet;
 import kr.tx24.lib.db.Retrieve;
@@ -9,7 +7,6 @@ import kr.tx24.lib.lang.SystemUtils;
 import kr.tx24.lib.map.SharedMap;
 import kr.tx24.lib.redis.RedisText;
 import kr.tx24.lib.redis.RedisTextUtils;
-import kr.tx24.wx.api.hyphen.HyphenPisp;
 import kr.tx24.wx.config.InternalApiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,8 +27,6 @@ public final class WalletConfig {
     private static final String UPSTREAM_ENV;
 
     static {
-        // 기관 원본은 전문 본문을 기록하므로 이 로거를 끄고 호출부의 처리 결과 로그만 남긴다.
-        ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(HyphenPisp.class.getName()).setLevel(Level.OFF);
         SystemUtils.disableDeepView();
 
         int port = INetConfigLoader.getPort();
