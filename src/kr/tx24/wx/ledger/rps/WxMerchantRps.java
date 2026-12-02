@@ -271,8 +271,22 @@ public final class WxMerchantRps {
                 .add("udtDate", DateUtils.getCurrentTimestamp());
         if (!inMap.isBlank("resultMsg")) rowMap.put("resultMsg", DBUtils.cut(inMap.getString("resultMsg"), 128));
         if (!inMap.isBlank("trackId")) rowMap.put("trackId", inMap.getString("trackId"));
+        putEncryptedIoPayload(inMap, rowMap, "requestPayload");
+        putEncryptedIoPayload(inMap, rowMap, "responsePayload");
 
         if (new Create("TRX_IO").record(rowMap).insert() != 1) throw new LedgerEx(LedgerCode.CONFLICT);
+    }
+
+    /** 고객사 API 이력의 본문은 암호화에 성공한 경우에만 저장한다. */
+    private static void putEncryptedIoPayload(SharedMap<String, Object> inMap, SharedMap<String, Object> rowMap,
+                                              String field) {
+
+        if (inMap.isBlank(field)) return;
+        try {
+            rowMap.put(field + "Enc", WxPostingRps.encryptForLedger(inMap.getString(field)));
+        } catch (SQLException failure) {
+            logger.error("API 이력 본문 암호화 실패: ioId={}, field={}", inMap.getString("ioId"), field);
+        }
     }
 
     /**

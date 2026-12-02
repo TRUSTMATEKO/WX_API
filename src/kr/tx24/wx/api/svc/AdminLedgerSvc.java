@@ -54,16 +54,38 @@ public final class AdminLedgerSvc {
         SharedMap<String, Object> responseMap;
         if ("test".equals(WalletConfig.upstreamEnv())) {
             responseMap = HyphenStub.balance(hqId);
+            logger.info("시험 모계좌 잔액 조회: hqId={}, trace={}", hqId, trace);
         } else {
             if (!jobMap.containsKey("upstream")) throw new WalletException("W003", "모계좌의 기관 설정을 확인해 주세요.");
-            responseMap = UpstreamSvc.open(TransferSvc.upstream(jobMap)).balance();
+            UpstreamSvc upstream = UpstreamSvc.open(TransferSvc.upstream(jobMap));
+            logger.info("기관 잔액 조회 송신 요청: hqId={}, 기관=HYPHEN, requestTrxCode=0600300, trace={}", hqId, trace);
+            responseMap = upstream.balance();
+            if (!responseMap.isEquals("acqResultCd", WalletPolicy.NO_RESPONSE)) {
+                String responseCode = responseMap.getString("responseTrxCode");
+                String ksCode       = responseMap.getString("ksResultCd");
+                String acqCode      = responseMap.getString("acqResultCd");
+                logger.info("기관 잔액 조회 수신: hqId={}, responseTrxCode={}, ksResultCd={}, acqResultCd={}, "
+                                + "balancePresent={}, trace={}",
+                        hqId, responseCode.matches("[0-9]{7}") ? responseCode : "미확인",
+                        ksCode.matches("[A-Z0-9]{4}") ? ksCode : "미확인",
+                        acqCode.matches("[A-Z0-9]{4}") ? acqCode : "미확인", responseMap.containsKey("balance"), trace);
+            }
         }
         if (responseMap.isEquals("acqResultCd", WalletPolicy.NO_RESPONSE)) {
-            logger.info("기관 통신장애로 잔액 갱신 보류: hqId={}, trace={}", hqId, trace);
+            logger.info("기관 잔액 조회 응답 없음: hqId={}, acqResultCd={}, trace={}",
+                    hqId, WalletPolicy.NO_RESPONSE, trace);
             return WalletResult.of("0000", "기관 통신장애로 잔액을 갱신하지 못했습니다.", trace);
         }
-        if (!responseMap.isEquals("acqResultCd", WalletPolicy.SUCCEEDED) || !responseMap.containsKey("balance")) {
-            throw new WalletException("W003", "기관 잔액조회 응답을 확인해 주세요.");
+        if (!responseMap.isEquals("acqResultCd", WalletPolicy.SUCCEEDED)) {
+            String code = responseMap.getString("acqResultCd");
+            if (!code.matches("[A-Z0-9]{4}")) code = "미확인";
+            logger.info("기관 잔액 조회 거절: hqId={}, acqResultCd={}, trace={}", hqId, code, trace);
+            throw new WalletException("W003", "기관 잔액 조회에 실패했습니다. 기관 응답코드: " + code);
+        }
+        if (!responseMap.containsKey("balance")) {
+            logger.info("기관 잔액 조회 응답의 잔액 확인 실패: hqId={}, acqResultCd={}, trace={}",
+                    hqId, WalletPolicy.SUCCEEDED, trace);
+            throw new WalletException("W003", "기관 잔액 조회 응답에서 유효한 잔액을 확인할 수 없습니다.");
         }
         SharedMap<String, Object> resultMap = confirmed("bank/balance", ledger.refreshBalance(jobMap,
                 responseMap.getLong("balance"), inputMap.getString("userId"), trace), trace);

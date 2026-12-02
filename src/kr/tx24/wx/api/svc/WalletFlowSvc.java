@@ -116,11 +116,12 @@ public final class WalletFlowSvc {
             replyMap = WalletResult.of(failure, trace);
         }
 
+        replyMap = respond(etx, replyMap);
         afterResponse.accept(loader.complete(etx, replyMap));
 
         logger.info("응답: action={}, walletId={}, resultCd={}, trace={}",
                 action, etx.getWalletId(), replyMap.getString("resultCd"), trace);
-        return respond(etx, replyMap);
+        return replyMap;
     }
 
     /** 송금 요청의 서명 확인과 원장 접수 전에 주문번호와 수취 계좌를 추적 로그에 남긴다. */

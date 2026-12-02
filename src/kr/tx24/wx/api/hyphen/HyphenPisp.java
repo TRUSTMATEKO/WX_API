@@ -56,8 +56,6 @@ public class HyphenPisp {
 
     private static final String HYPHEN_PUBLIC_TEST  = "121.138.30.31";  //하이픈 개발
     private static final String HYPHEN_PUBLIC_PROD  = "121.138.30.10";  //하이픈 운영
-    //private static final String HYPHEN_PUBLIC_PROD  = "203.245.13.112"; 더페이원 경유
-
 
     private static final int HYPHEN_PORT_PROD       = 19237;
     private static final int HYPHEN_PORT_TEST       = 19238;
@@ -67,7 +65,6 @@ public class HyphenPisp {
     private static final int HYPHEN_CONNECT_TIMEOUT = 3000;
     private static final int HYPHEN_READ_TIMEOUT    = 15000;
 
-    private static final String[] PISP_COMPANYS     = {"TX","OPL"};
 
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -116,8 +113,8 @@ public class HyphenPisp {
             .trxCd("400")
             .cnt("1")
             .seqNo(getSequence())
-            .trxDay(DateUtils.toString(requestTime.toLocalDate()))
-            .trxTime(DateUtils.toString(requestTime.toLocalTime()))
+            .trxDay(DateUtils.getCurrentDay())
+            .trxTime(DateUtils.getCurrentTime())
             .rootTrxDay("") // 조회일자
             .rootSeqNo("")    // 원거래번호
             .filler("");
@@ -209,8 +206,8 @@ public class HyphenPisp {
                 .trxCd("100")
                 .cnt("1")
                 .seqNo(getSequence())
-                .trxDay(DateUtils.toString(requestTime.toLocalDate()))
-                .trxTime(DateUtils.toString(requestTime.toLocalTime()))
+                .trxDay(DateUtils.getCurrentDay())
+                .trxTime(DateUtils.getCurrentTime())
                 .rootTrxDay("") // 조회일자
                 .rootSeqNo("")    // 원거래번호
                 .filler("");
@@ -257,7 +254,7 @@ public class HyphenPisp {
         LinkedMap<String,Object> resultMap = getMessage(resHead);
         String balanceAmount = resData.getBalanceAmount();
         String balanceSign   = resData.getBalanceSign();
-        if (response.length >= 156 && balanceAmount.matches("[0-9]{1,13}") && balanceSign.matches("[+-]?")) {
+        if(resHead.getAcqResultCd().equals("0000")) {
             resultMap.put("balance", Long.parseLong(balanceSign + balanceAmount));
         }
         resultMap.put("fee"     , CommonUtils.parseLong(resData.getFee()));
@@ -288,8 +285,8 @@ public class HyphenPisp {
                 .trxCd("101")
                 .cnt("1")
                 .seqNo(getSequence())
-                .trxDay(DateUtils.toString(requestTime.toLocalDate()))
-                .trxTime(DateUtils.toString(requestTime.toLocalTime()))
+                .trxDay(DateUtils.getCurrentDay())
+                .trxTime(DateUtils.getCurrentTime())
                 .rootTrxDay("") // 조회일자
                 .rootSeqNo("")    // 원거래번호
                 .filler("");
@@ -326,11 +323,7 @@ public class HyphenPisp {
         if(resData.getResultCd().length() == 3) {
             resultMap.put("resultMsg", ExtCode.getKTFC(resData.getResultCd()));
         }else{
-            if(CommonUtils.startsWith(resHead.getCompany(),PISP_COMPANYS)) {   //PISP 이니셜로 시작하는 것은
-                resultMap.put("resultMsg", ExtCode.getPISP(resHead.getAcqResultCd()));
-            }else{
-                resultMap.put("resultMsg", ExtCode.getBankMessage(resHead.getBankCd(),resHead.getAcqResultCd()));
-            }
+            resultMap.put("resultMsg", ExtCode.getBankMessage(resHead.getBankCd(),resHead.getAcqResultCd()));
         }
 
         logger.info("result : {},{},{}", resultMap.getString("acqTrxId"), resultMap.getString("acqResultCd"), resultMap.getString("acqResultMsg"));
@@ -379,8 +372,8 @@ public class HyphenPisp {
                 .trxCd("300")
                 .cnt("1")
                 .seqNo(getSequence())
-                .trxDay(DateUtils.toString(requestTime.toLocalDate()))
-                .trxTime(DateUtils.toString(requestTime.toLocalTime()))
+                .trxDay(DateUtils.getCurrentDay())
+                .trxTime(DateUtils.getCurrentTime())
                 .rootTrxDay("") // 조회일자
                 .rootSeqNo("")    // 원거래번호
                 .filler("");
@@ -406,6 +399,8 @@ public class HyphenPisp {
 
         //예금주명을 확인하여 리턴
         LinkedMap<String,Object> resultMap = getMessage(resHead);
+        resultMap.put("responseTrxCode", resHead.getTrxType() + resHead.getTrxCd());
+        resultMap.put("ksResultCd", resHead.getKsResultCd());
         String current = resData.getCurrentAmount().trim();
         String sign = resData.getSign().trim();
         if (!current.matches("[0-9]{1,13}") || !sign.matches("[+-]?")) return resultMap;
@@ -435,8 +430,8 @@ public class HyphenPisp {
                 .trxCd("100")
                 .cnt("1")
                 .seqNo(getSequence())
-                .trxDay(DateUtils.toString(requestTime.toLocalDate()))
-                .trxTime(DateUtils.toString(requestTime.toLocalTime()))
+                .trxDay(DateUtils.getCurrentDay())
+                .trxTime(DateUtils.getCurrentTime())
                 .rootTrxDay(inet.data().getString("inqueryDay")) // 조회일자
                 .rootSeqNo("")    // 원거래번호
                 .filler("");
@@ -553,18 +548,18 @@ public class HyphenPisp {
 
         }catch (SocketTimeoutException e) {
             logger.info("{},{}",host,port);
-            logger.error("Hyphen 통신 시간 초과 ({}) - 연결 또는 응답 대기 시간이 제한을 초과했습니다.", phase, e);
+            logger.warn("Hyphen 통신 시간 초과 ({}) - 연결 또는 응답 대기 시간이 제한을 초과했습니다.", phase, e);
         }catch (ConnectException e) {
-            logger.error("Hyphen 서버 연결 실패 ({}) - 서버에 연결할 수 없습니다. 주소={}, 포트={}", phase, host, port, e);
+            logger.warn("Hyphen 서버 연결 실패 ({}) - 서버에 연결할 수 없습니다. 주소={}, 포트={}", phase, host, port, e);
 
         }catch (EOFException e) {
-            logger.error("Hyphen 서버 연결 종료 ({}) - 서버가 응답 데이터를 모두 전송하기 전에 연결을 종료했습니다.", phase, e);
+            logger.warn("Hyphen 서버 연결 종료 ({}) - 서버가 응답 데이터를 모두 전송하기 전에 연결을 종료했습니다.", phase, e);
 
         }catch (IOException e) {
-            logger.error("Hyphen 입출력 오류 ({}) - 네트워크 통신 중 오류가 발생했습니다.", phase, e);
+            logger.warn("Hyphen 입출력 오류 ({}) - 네트워크 통신 중 오류가 발생했습니다.", phase, e);
 
         }catch (Exception e) {
-            logger.error("Hyphen 처리 중 예기치 않은 오류 발생 (단계: {})", phase, e);
+            logger.warn("Hyphen 처리 중 예기치 않은 오류 발생 (단계: {})", phase, e);
         } finally {
             if (timeout != null) timeout.cancel(false);
         }
@@ -714,8 +709,6 @@ public class HyphenPisp {
         resultMap.put("acqResultCd"     , resHead.getAcqResultCd());
         if(resHead.getCompany().startsWith("FCS")) {
             resultMap.put("acqResultMsg", ExtCode.getFCS(resHead.getAcqResultCd()));
-        }else if(CommonUtils.startsWith(resHead.getCompany(),PISP_COMPANYS)) {   //PISP 이니셜로 시작하는 것은
-            resultMap.put("acqResultMsg", ExtCode.getPISP(resHead.getAcqResultCd()));
         }else{
             resultMap.put("acqResultMsg", ExtCode.getBankMessage(resHead.getBankCd(),resHead.getAcqResultCd()));
         }

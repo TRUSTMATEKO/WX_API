@@ -2,7 +2,9 @@ package kr.tx24.wx.api.ctx;
 
 import kr.tx24.inet.mapper.Autowired;
 import kr.tx24.lib.lang.DateUtils;
+import kr.tx24.lib.lang.MaskUtils;
 import kr.tx24.lib.map.SharedMap;
+import kr.tx24.lib.mapper.JacksonUtils;
 import kr.tx24.wx.api.WalletException;
 import kr.tx24.wx.api.WalletPolicy;
 import kr.tx24.wx.api.rps.WalletLedgerRps;
@@ -14,6 +16,7 @@ import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -24,6 +27,9 @@ import java.util.UUID;
 public final class WalletContextLoader {
 
     private static final Logger logger = LoggerFactory.getLogger(WalletContextLoader.class);
+
+    private static final Set<String> REQUEST_FIELDS = Set.of("trxId", "trackId", "trxDay", "bankCd", "accntNo",
+            "amount", "sender", "holder", "note");
 
     private final WalletLedgerRps ledger;
 
@@ -63,21 +69,44 @@ public final class WalletContextLoader {
     }
 
     /**
-     * 응답 종료 뒤 저장할 이력 작업을 준비한다. 본문과 인증 키는 작업에 넘기지 않는다.
+     * 고객사 API 응답 종료 뒤 저장할 결과와 보호된 요청 필드를 준비한다.
      */
     public Runnable complete(WalletContext etx, SharedMap<String, Object> replyMap) {
 
-        SharedMap<String, Object> ioMap = etx.getIo();
-        String                  trace = etx.getTrace();
+        SharedMap<String, Object> ioMap       = etx.getIo();
+        String                    trace       = etx.getTrace();
+        SharedMap<String, Object> requestMap  = requestForHistory(etx.getInput());
+        SharedMap<String, Object> responseMap = replyMap.copy().add("traceId", trace);
+
         ioMap.put("resultCd", replyMap.getString("resultCd"));
         ioMap.put("resultMsg", message(replyMap));
-        return () -> record(ioMap, trace);
+        return () -> record(ioMap, requestMap, responseMap, trace);
     }
 
-    /** 응답이 종료된 고객사 요청의 이력 한 건을 저장한다. */
-    private void record(SharedMap<String, Object> ioMap, String trace) {
+    /** 고객사 API 검증을 통과한 업무 필드만 이력에 남기고 계좌번호는 마스킹한다. */
+    private static SharedMap<String, Object> requestForHistory(SharedMap<String, Object> inputMap) {
+
+        SharedMap<String, Object> requestMap = SharedMap.of();
+        if (inputMap == null) return requestMap;
+
+        for (String name : REQUEST_FIELDS) {
+            Object value = inputMap.get(name);
+            if (value != null) requestMap.put(name, value);
+        }
+        if (requestMap.containsKey("accntNo")) {
+            String account = requestMap.getString("accntNo");
+            requestMap.put("accntNo", account.length() < 5 ? "*".repeat(account.length()) : MaskUtils.account(account));
+        }
+        return requestMap;
+    }
+
+    /** 응답이 종료된 고객사 요청의 본문을 직렬화하고 이력 한 건을 저장한다. */
+    private void record(SharedMap<String, Object> ioMap, SharedMap<String, Object> requestMap,
+                        SharedMap<String, Object> responseMap, String trace) {
 
         try {
+            ioMap.put("requestPayload", JacksonUtils.get().toJson(requestMap));
+            ioMap.put("responsePayload", JacksonUtils.get().toJson(responseMap));
             ledger.recordIo(ioMap, trace);
         } catch (Exception failure) {
             logger.error("API 요청 완료 이력 저장 실패: action={}, ioId={}, resultCd={}, trace={}",
