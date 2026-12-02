@@ -51,7 +51,7 @@ public class HyphenPisp {
     private static final String HYPHEN_REDIS_SEQ	= "WX:HYPHEN:";    //WX 는 모계좌별로 분리
     private static final int HYPHEN_SEQUENCE_LIMIT  = 950000;
 
-    private static final String HYPHEN_FRIM_SVC_CODE= "6000";
+    private static final String HYPHEN_FRIM_SVC_CODE= "1000";
     private static final String HYPHEN_FCS_SVC_CODE	= "5000";
 
     private static final String HYPHEN_PUBLIC_TEST  = "121.138.30.31";  //하이픈 개발
@@ -336,6 +336,27 @@ public class HyphenPisp {
         logger.info("result : {},{},{}", resultMap.getString("acqTrxId"), resultMap.getString("acqResultCd"), resultMap.getString("acqResultMsg"));
         logger.info("result : {},{},{}", resultMap.getString("acqTrxId"), resultMap.getString("resultCd"), resultMap.getString("resultMsg"));
         return resultMap;
+    }
+
+
+    /** HYPHEN 업무개시(0800/100) 전문을 보내고 기관 응답을 읽는다. */
+    public LinkedMap<String,Object> startBusiness(INet inet) {
+
+        this.inet = inet;
+        setEnv(inet.head().getBoolean("development"));
+
+        LocalDateTime requestTime = DateUtils.getDate();
+        KRWHead head = new KRWHead()
+                           .company(inet.data().getString("acqSid"))
+                           .bankCd(inet.data().getString("acqBankCd"))
+                           .trxType("0800")
+                           .trxCd("100")
+                           .seqNo(getSequence())
+                           .trxDay(DateUtils.toString(requestTime.toLocalDate()))
+                           .trxTime(DateUtils.toString(requestTime.toLocalTime()));
+
+        byte[] response = execute(head.get(new KRW0800100().get()));
+        return getMessage(new KRWHead(response));
     }
 
 

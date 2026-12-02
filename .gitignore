@@ -15,3 +15,4 @@
 !/ai/tools/verify-isolated.ps1
 /conf/
 /.tmp/
+/classes/
