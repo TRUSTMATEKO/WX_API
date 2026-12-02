@@ -1,0 +1,11 @@
+{
+  "host" : "192.168.78.21",
+  "port" : 10033,
+  "logging" : false,
+  "basePackage" : "kr.tx24.wx.api.ctl",
+  "property" : {
+    "proc" : "CS_WX_API"
+  }
+  
+  
+}

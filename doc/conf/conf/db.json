@@ -1,0 +1,14 @@
+{
+  "jdbcurl"     : "jdbc:mariadb://192.168.78.10:3306/WX_CS",
+  "username"    : "tx24",
+  "password"    : "Tx260526!",
+  "driver"      : "org.mariadb.jdbc.Driver",
+  "pool"        : "POOLNAME",
+  "max"         : 20,
+  "min"         : 15,
+  "lifetime"    : 1200000,
+  "timeout"     : 60000,
+  "idleTimeout" : 600000,
+  "autocommit"  : true,
+  "injectionFilter" : false
+}
