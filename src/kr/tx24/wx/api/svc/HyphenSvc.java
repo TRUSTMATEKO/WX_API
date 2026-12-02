@@ -7,7 +7,6 @@ import java.util.function.Consumer;
 import kr.tx24.wx.api.hyphen.KRWHead;
 import kr.tx24.wx.api.hyphen.HyphenPisp;
 import kr.tx24.wx.api.hyphen.HyphenStub;
-import kr.tx24.lib.inter.INet;
 import kr.tx24.lib.lang.MaskUtils;
 import kr.tx24.lib.map.SharedMap;
 import kr.tx24.wx.api.WalletPolicy;
@@ -28,7 +27,7 @@ public final class HyphenSvc implements UpstreamSvc {
         if (!profileMap.getBoolean("upstream.enabled")
                 || !Set.of("test", "prod").contains(profileMap.getString("env"))
                 || !profileMap.getString("hqId").matches("[A-Za-z0-9_-]{1,24}")
-                || !WalletPolicy.isValidAcqSid(profileMap.getString("acqSid"))
+                || !WalletPolicy.isValidHyphenHeader(profileMap.getString("trCd"), profileMap.getString("company"))
                 || !profileMap.getString("acqBankCd").matches("[0-9]{2,3}")
                 || !profileMap.getString("acqAccount").matches("[0-9]{1,20}") || profileMap.getString("acqKey2").isBlank()) {
             throw new IllegalArgumentException("HYPHEN 보호 프로필을 확인하세요.");
@@ -46,20 +45,13 @@ public final class HyphenSvc implements UpstreamSvc {
         if (!amount.matches("[1-9][0-9]{0,11}") || !bank.matches("[0-9]{3}") || !account.matches("[0-9]{1,20}")) {
             throw new IllegalArgumentException("기관 지급 입력을 확인하세요.");
         }
-        INet command = request()
-                .data("amount", amount)
-                .data("sign", "+")
-                .data("recvBankCd", bank)
-                .data("recvAccount", account)
-                .data("sender", inputMap.getString("sender"))
-                .data("description", inputMap.getString("description"));
         Objects.requireNonNull(recordBeforeSend);
         if (isTest()) {
             // 시험 환경은 기관에 전문을 보내지 않는다. 원거래번호 기록과 잔액 차감은 그대로 따른다.
             return warnLowBalance(
                     HyphenStub.transfer(profileMap.getString("hqId"), Long.parseLong(amount), recordBeforeSend));
         }
-        HyphenPisp client = new HyphenPisp() {
+        HyphenPisp client = new HyphenPisp(profileMap) {
             @Override
             protected byte[] execute(byte[] bytes, int timeoutMillis) {
 
@@ -73,7 +65,7 @@ public final class HyphenSvc implements UpstreamSvc {
             }
         };
 
-        return warnLowBalance(new SharedMap<>(client.transfer(command)));
+        return warnLowBalance(new SharedMap<>(client.transfer(inputMap)));
     }
 
     /** 본사 미결 송금 확인에 원거래 기관번호를 사용해 HYPHEN 결과 조회 전문을 구성한다. */
@@ -87,7 +79,7 @@ public final class HyphenSvc implements UpstreamSvc {
             return HyphenStub.transferResult(profileMap.getString("hqId"), acqTrxId);
         }
 
-        return new SharedMap<>(new HyphenPisp().inquery(request().data("acqTrxId", acqTrxId)));
+        return new SharedMap<>(new HyphenPisp(profileMap).inquery(acqTrxId));
     }
 
     /** 직접 잔액조회: 동일한 보호 프로필의 본사 계좌를 사용한다. */
@@ -98,7 +90,7 @@ public final class HyphenSvc implements UpstreamSvc {
             return HyphenStub.balance(profileMap.getString("hqId"));
         }
 
-        return new SharedMap<>(new HyphenPisp().balance(request()));
+        return new SharedMap<>(new HyphenPisp(profileMap).balance());
     }
 
     /**
@@ -138,18 +130,5 @@ public final class HyphenSvc implements UpstreamSvc {
     private boolean isTest() {
 
         return profileMap.isEquals("env", "test");
-    }
-
-    /** 기관 직접 호출에 공통 계좌·환경 설정을 지정한다. */
-    private INet request() {
-
-        return new INet()
-                .head("development", profileMap.isEquals("env", "test"))
-                // 기관 거래 일련번호를 모계좌별로 나누기 위해 모계좌 ID 를 함께 보낸다.
-                .data("hqId", profileMap.getString("hqId"))
-                .data("acqSid", profileMap.getString("acqSid"))
-                .data("acqBankCd", profileMap.getString("acqBankCd"))
-                .data("acqAccount", profileMap.getString("acqAccount"))
-                .data("acqKey2", profileMap.getString("acqKey2"));
     }
 }

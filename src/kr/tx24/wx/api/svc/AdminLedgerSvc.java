@@ -3,6 +3,7 @@ package kr.tx24.wx.api.svc;
 import kr.tx24.inet.mapper.Autowired;
 import kr.tx24.lib.map.SharedMap;
 import kr.tx24.lib.map.TypeRegistry;
+import kr.tx24.lib.mapper.JacksonUtils;
 import kr.tx24.wx.api.WalletConfig;
 import kr.tx24.wx.api.WalletPolicy;
 import kr.tx24.wx.api.WalletException;
@@ -45,6 +46,9 @@ public final class AdminLedgerSvc {
 
         SharedMap<String, Object> inputMap = validator.balance(inMap);
         verifyInternal("bank/balance", inputMap, clientIp, trace);
+
+        logger.info("모계좌 잔액 조회 INet 수신 본문: payload={}, trace={}",
+                JacksonUtils.get().toJson(inputMap), trace);
         String hqId = inputMap.getString("hqId");
         SharedMap<String, Object> jobMap = ledger.balanceAccount(hqId);
         if (jobMap == null) throw new WalletException("W009", "사용 중인 모계좌를 찾을 수 없습니다.");

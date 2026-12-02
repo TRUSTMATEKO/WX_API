@@ -110,7 +110,7 @@ public final class WxMerchantRps {
                 .columns("B.balance,B.available AS availableBalance,W.status,W.apiStatus")
                 .joinInner("WALLET_BALANCE B", "B.walletId=W.id")
                 .where("W.id=? AND W.mchtId=? AND W.ownerType='MCHT'");
-        if (!action.equals("balance") && !action.equals("inquiry")) {
+        if ("payout".equals(action)) {
             walletQuery.column("H.acq").joinLeftOuter("HQ_ACCNT H", "H.id=W.hqId");
         }
         List<SharedMap<String, Object>> walletList = rows(db, walletQuery.build(), walletId, company);

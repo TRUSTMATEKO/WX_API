@@ -160,7 +160,7 @@ public final class WxDepositRps {
             // 돈이 들어온 계좌다. 중지된 모계좌라도 들어온 돈은 기록해야 하므로 상태로 막지 않는다.
             // 기관 설정을 함께 읽는다. 반영이 끝나면 호출자가 이 프로필로 기관 잔액을 조회한다.
             List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("HQ_ACCNT")
-                    .columns("id,name,bankCd,balance,status,settingRev,acq,acqId,bankCd AS acqBankCd")
+                    .columns("id,name,bankCd,balance,status,settingRev,acq,trCd,company,bankCd AS acqBankCd")
                     .column("accntNo AS acqAccount,COALESCE(key2,'') AS acqKey2")
                     .where("id=?")
                     .forUpdate().build(), hqId);
@@ -479,7 +479,7 @@ public final class WxDepositRps {
                     claimId, hqId);
             jobMap.add("claimId", claimId);
             List<SharedMap<String, Object>> banksList = rows(db, """
-                    SELECT settingRev,acq,acqId,bankCd AS acqBankCd,accntNo AS acqAccount,key2 AS acqKey2
+                    SELECT settingRev,acq,trCd,company,bankCd AS acqBankCd,accntNo AS acqAccount,key2 AS acqKey2
                       FROM HQ_ACCNT WHERE id=?
                     """, hqId);
 
@@ -498,7 +498,7 @@ public final class WxDepositRps {
 
         try (Connection db = WxDatabaseRps.open()) {
             List<SharedMap<String, Object>> bankList = rows(db, """
-                    SELECT h.settingRev,h.acq,h.acqId,h.bankCd acqBankCd,h.accntNo acqAccount,h.key2 acqKey2,
+                    SELECT h.settingRev,h.acq,h.trCd,h.company,h.bankCd acqBankCd,h.accntNo acqAccount,h.key1 acqKey1, h.key2 acqKey2,
                            h.reservedAmt,COALESCE((SELECT MAX(t.idx) FROM TRX_HQ t WHERE t.hqId=h.id),0) revision
                       FROM HQ_ACCNT h WHERE h.id=? AND h.status='사용'
                     """, hqId);
@@ -767,7 +767,7 @@ public final class WxDepositRps {
             }
 
             List<SharedMap<String, Object>> banksList = rows(db, new Retrieve("HQ_ACCNT")
-                    .columns("id,name,bankCd,accntNo,balance,status,settingRev,acq,acqId")
+                    .columns("id,name,bankCd,accntNo,balance,status,settingRev,acq,trCd,company")
                     .column("bankCd AS acqBankCd,accntNo AS acqAccount,COALESCE(key2,'') AS acqKey2")
                     .where("id=?")
                     .forUpdate().build(), hqId);

@@ -74,4 +74,11 @@ public final class WalletPolicy {
                 && acqSid.codePoints().noneMatch(code -> Character.isWhitespace(code) || Character.isISOControl(code))
                 && HYPHEN_CHARSET.newEncoder().canEncode(acqSid);
     }
+
+    /** HYPHEN 공통 헤더의 식별코드 9바이트와 업체코드 8바이트를 확인한다. */
+    public static boolean isValidHyphenHeader(String trCd, String company) {
+
+        return trCd != null && (trCd.isEmpty() || (isValidAcqSid(trCd) && trCd.getBytes(HYPHEN_CHARSET).length <= 9))
+                && isValidAcqSid(company) && company.getBytes(HYPHEN_CHARSET).length <= 8;
+    }
 }

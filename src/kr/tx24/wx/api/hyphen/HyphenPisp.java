@@ -3,11 +3,11 @@ package kr.tx24.wx.api.hyphen;
 
 import kr.tx24.wx.api.utils.ExtCode;
 import kr.tx24.wx.api.WalletPolicy;
-import kr.tx24.lib.inter.INet;
 import kr.tx24.lib.lang.CommonUtils;
 import kr.tx24.lib.lang.DateUtils;
 import kr.tx24.lib.map.LinkedMap;
 import kr.tx24.lib.map.MapFactory;
+import kr.tx24.lib.map.SharedMap;
 import kr.tx24.lib.map.TypeRegistry;
 import kr.tx24.lib.redis.RedisUtils;
 import org.slf4j.Logger;
@@ -69,23 +69,16 @@ public class HyphenPisp {
     private static final SecureRandom RANDOM = new SecureRandom();
 
 
-    private String host         = "";
-    private int port            = 0;
-    private INet inet           = null;
+    private final SharedMap<String, Object> profileMap;
+    private final String host;
+    private final int port;
 
+    public HyphenPisp(SharedMap<String, Object> profileMap) {
 
-    public HyphenPisp(){
-    }
-
-
-    private void setEnv(boolean development){
-        if(development){
-            this.host       = HYPHEN_PUBLIC_TEST;
-            this.port       = HYPHEN_PORT_TEST;
-        }else{
-            this.host       = HYPHEN_PUBLIC_PROD;
-            this.port       = HYPHEN_PORT_PROD;
-        }
+        this.profileMap = profileMap;
+        boolean test    = profileMap.isEquals("env", "test");
+        this.host       = test ? HYPHEN_PUBLIC_TEST : HYPHEN_PUBLIC_PROD;
+        this.port       = test ? HYPHEN_PORT_TEST : HYPHEN_PORT_PROD;
     }
 
     /**
@@ -93,20 +86,17 @@ public class HyphenPisp {
      * certType : "" : 예금주명 조회
      * certType : "ACCOUNT_RRN"    , rrn 필수 예금주 조회 + 계좌 신원 확인
      * certType : "ACCOUNT_HOLDER" , holder, rrn 필수 예금주명 + 신원확인번호
-     * @param inet
+     * @param inputMap 수취 계좌와 본인 확인에 필요한 요청 값
      * @return
      */
-    public LinkedMap<String,Object> holder(INet inet){
-        this.inet = inet;
-        //inet.head.development true
-        setEnv(inet.head().getBoolean("development"));
+    public LinkedMap<String, Object> holder(SharedMap<String, Object> inputMap) {
 
 
 
         LocalDateTime requestTime = DateUtils.getDate();
         KRWHead head = new KRWHead()
             .trCd("")
-            .company(inet.data().getString("acqSid"))
+            .company(profileMap.getString("company"))
             .bankCd("099")            //FCS 시 고정값
             .trxType("0600")
             .trxCd("400")
@@ -121,40 +111,40 @@ public class HyphenPisp {
 
         KRW0600400 data = new KRW0600400()
             .transactionDay(DateUtils.toString(requestTime.toLocalDate(), "MMdd"))
-            .recvBankCd(inet.data().getString("recvBankCd"))
-            .recvAccount(inet.data().getString("recvAccount"));
+            .recvBankCd(inputMap.getString("recvBankCd"))
+            .recvAccount(inputMap.getString("recvAccount"));
 
 
-        if(inet.data().isEmpty("recvBankCd")){
+        if(inputMap.isBlank("recvBankCd")){
             return getErrorMessage("은행코드가 누락되었습니다. recvBankCd");
         }
 
-        if(inet.data().isEmpty("recvAccount")){
+        if(inputMap.isBlank("recvAccount")){
             return getErrorMessage("계좌번호가 누락되었습니다. recvAccount");
         }
 
 
         //계좌번호 + 신원확인번호 99 : ACCOUNT_RRN
         //예금주명 + 신원확인번호 77 : ACCOUNT_HOLDER
-        if(inet.data().isEquals("certType","ACCOUNT_RRN")){
+        if(inputMap.isEquals("certType","ACCOUNT_RRN")){
             logger.info("예금주 조회 + 계좌 신원 확인");
             data.socialCheck("99");
-            data.socialNumber(inet.data().getString("rrn"));
+            data.socialNumber(inputMap.getString("rrn"));
 
-            if(inet.data().isEmpty("rrn")){
+            if(inputMap.isBlank("rrn")){
                 return getErrorMessage("신원확인번호가 누락되었습니다. ACCOUNT_RRN rrn ");
             }
 
-        }else if(inet.data().isEquals("certType","ACCOUNT_HOLDER")){
+        }else if(inputMap.isEquals("certType","ACCOUNT_HOLDER")){
             logger.info("예금주 확인 + 계좌 신원 확인 + 실명 인증 ");
             data.socialCheck("77");
-            data.socialNumber(inet.data().getString("rrn"));
-            data.holder(inet.data().getString("holder"));
+            data.socialNumber(inputMap.getString("rrn"));
+            data.holder(inputMap.getString("holder"));
 
-            if(inet.data().isEmpty("rrn")){
+            if(inputMap.isBlank("rrn")){
                 return getErrorMessage("신원확인번호가 누락되었습니다. ACCOUNT_HOLDER rrn ");
             }
-            if(inet.data().isEmpty("holder")){
+            if(inputMap.isBlank("holder")){
                 return getErrorMessage("신원확인번호가 누락되었습니다. ACCOUNT_RRN holder  ");
             }
 
@@ -183,21 +173,14 @@ public class HyphenPisp {
 
     /**
      * 지급 이체
-     * @param inet
+     * @param inputMap 수취 계좌와 이체금액 등 요청 값
      * @return
      */
-    public LinkedMap<String,Object> transfer(INet inet){
-        this.inet = inet;
-        //inet.head.development true
-        setEnv(inet.head().getBoolean("development"));
+    public LinkedMap<String, Object> transfer(SharedMap<String, Object> inputMap) {
 
 
 
-        LocalDateTime requestTime = DateUtils.getDate();
-        KRWHead head = new KRWHead()
-                .trCd("")
-                .company(inet.data().getString("acqSid"))
-                .bankCd(inet.data().getString("acqBankCd"))            //FCS 시 고정값
+        KRWHead head = bankHead()
                 .trxType("0100")
                 .trxCd("100")
                 .cnt("1")
@@ -210,32 +193,32 @@ public class HyphenPisp {
 
 
         KRW0100100 data = new KRW0100100()
-                .masterAccount(inet.data().getString("acqAccount"))
-                .sign(inet.data().getString("sign"))
-                .amount(inet.data().getString("amount"))
-                .recvBankCd(inet.data().getString("recvBankCd"))
-                .recvAccount(inet.data().getString("recvAccount"))
+                .masterAccount(profileMap.getString("acqAccount"))
+                .sign("+")
+                .amount(inputMap.getString("amount"))
+                .recvBankCd(inputMap.getString("recvBankCd"))
+                .recvAccount(inputMap.getString("recvAccount"))
                 .trasferTime(head.getTrxTime())
-                .sender(inet.data().getString("sender"))
-                .description(inet.data().getString("description"),head.getBankCd());
+                .sender(inputMap.getString("sender"))
+                .description(inputMap.getString("description"),head.getBankCd());
 
-        if(inet.data().isEmpty("acqBankCd")){
+        if(profileMap.isBlank("acqBankCd")){
             return getErrorMessage("모계좌은행코드 누락 acqBankCd ");
         }
 
-        if(inet.data().isEmpty("acqAccount")){
+        if(profileMap.isBlank("acqAccount")){
             return getErrorMessage("모계좌번호 누락 acqAccount ");
         }
 
-        if(inet.data().getLong("amount") == 0){
+        if(inputMap.getLong("amount") == 0){
             return getErrorMessage("이체금액 누락 amount ");
         }
 
-        if(inet.data().isEmpty("recvBankCd")){
+        if(inputMap.isBlank("recvBankCd")){
             return getErrorMessage("수신 은행코드 누락 recvBankCd ");
         }
 
-        if(inet.data().isEmpty("recvAccount")){
+        if(inputMap.isBlank("recvAccount")){
             return getErrorMessage("수신 계좌번호 누락 recvAccount ");
         }
 
@@ -261,22 +244,14 @@ public class HyphenPisp {
 
     /**
      * 지급 이체 결과 조회
-     * @param inet
      * @return
      */
-    public LinkedMap<String,Object> inquery(INet inet){
-        this.inet = inet;
-        //inet.head.development true
-        setEnv(inet.head().getBoolean("development"));
+    public LinkedMap<String, Object> inquery(String acqTrxId) {
 
-        String rootSpecNumber = CommonUtils.length(inet.data().getString("acqTrxId")) > 11
-                ? inet.data().getString("acqTrxId").substring(6) : "";
+        String rootSpecNumber = CommonUtils.length(acqTrxId) > 11
+                ? acqTrxId.substring(6) : "";
 
-        LocalDateTime requestTime = DateUtils.getDate();
-        KRWHead head = new KRWHead()
-                .trCd("")
-                .company(inet.data().getString("acqSid"))
-                .bankCd(inet.data().getString("acqBankCd"))            //FCS 시 고정값
+        KRWHead head = bankHead()
                 .trxType("0600")
                 .trxCd("101")
                 .cnt("1")
@@ -291,12 +266,12 @@ public class HyphenPisp {
         KRW0600101 data = new KRW0600101()
                 .rootSpecNumber(rootSpecNumber);
 
-        if(inet.data().isEmpty("acqBankCd")){
+        if(profileMap.isBlank("acqBankCd")){
             return getErrorMessage("모계좌은행코드 누락 acqBankCd ");
         }
 
 
-        if(inet.data().isEmpty("acqTrxId")){
+        if(CommonUtils.isBlank(acqTrxId)){
             return getErrorMessage("원거래 거래번호 누락 acqTrxId ");
         }
 
@@ -329,20 +304,16 @@ public class HyphenPisp {
 
 
     /** HYPHEN 업무개시(0800/100) 전문을 보내고 기관 응답을 읽는다. */
-    public LinkedMap<String,Object> startBusiness(INet inet) {
+    public LinkedMap<String, Object> startBusiness() {
 
-        this.inet = inet;
-        setEnv(inet.head().getBoolean("development"));
 
         LocalDateTime requestTime = DateUtils.getDate();
-        KRWHead head = new KRWHead()
-                           .company(inet.data().getString("acqSid"))
-                           .bankCd(inet.data().getString("acqBankCd"))
-                           .trxType("0800")
-                           .trxCd("100")
-                           .seqNo(getSequence())
-                           .trxDay(DateUtils.toString(requestTime.toLocalDate()))
-                           .trxTime(DateUtils.toString(requestTime.toLocalTime()));
+        KRWHead head = bankHead()
+                .trxType("0800")
+                .trxCd("100")
+                .seqNo(getSequence())
+                .trxDay(DateUtils.toString(requestTime.toLocalDate()))
+                .trxTime(DateUtils.toString(requestTime.toLocalTime()));
 
         byte[] response = execute(head.get(new KRW0800100().get()));
         return getMessage(new KRWHead(response));
@@ -351,19 +322,11 @@ public class HyphenPisp {
 
     /**
      * 모계좌 잔액조회
-     * @param inet
      * @return
      */
-    public LinkedMap<String,Object> balance(INet inet){
-        this.inet = inet;
-        //inet.head.development true
-        setEnv(inet.head().getBoolean("development"));
+    public LinkedMap<String, Object> balance() {
 
-        LocalDateTime requestTime = DateUtils.getDate();
-        KRWHead head = new KRWHead()
-                .trCd("")
-                .company(inet.data().getString("acqSid"))
-                .bankCd(inet.data().getString("acqBankCd"))            //FCS 시 고정값
+        KRWHead head = bankHead()
                 .trxType("0600")
                 .trxCd("300")
                 .cnt("1")
@@ -376,13 +339,13 @@ public class HyphenPisp {
 
 
         KRW0600300 data = new KRW0600300()
-                .masterAccount(inet.data().getString("acqAccount"));
+                .masterAccount(profileMap.getString("acqAccount"));
 
-        if(inet.data().isEmpty("acqBankCd")){
+        if(profileMap.isBlank("acqBankCd")){
             return getErrorMessage("모계좌은행코드 누락 acqBankCd ");
         }
 
-        if(inet.data().isEmpty("acqAccount")){
+        if(profileMap.isBlank("acqAccount")){
             return getErrorMessage("모계좌번호 누락 acqAccount ");
         }
 
@@ -409,43 +372,35 @@ public class HyphenPisp {
 
     /**
      * 집계
-     * @param inet
      * @return
      */
-    public LinkedMap<String,Object> summary(INet inet){
-        this.inet = inet;
-        //inet.head.development true
-        setEnv(inet.head().getBoolean("development"));
+    public LinkedMap<String, Object> summary(String inqueryDay) {
 
-        LocalDateTime requestTime = DateUtils.getDate();
-        KRWHead head = new KRWHead()
-                .trCd("")
-                .company(inet.data().getString("acqSid"))
-                .bankCd(inet.data().getString("acqBankCd"))            //FCS 시 고정값
+        KRWHead head = bankHead()
                 .trxType("0700")
                 .trxCd("100")
                 .cnt("1")
                 .seqNo(getSequence())
                 .trxDay(DateUtils.getCurrentDay())
                 .trxTime(DateUtils.getCurrentTime())
-                .rootTrxDay(inet.data().getString("inqueryDay")) // 조회일자
+                .rootTrxDay(inqueryDay) // 조회일자
                 .rootSeqNo("")    // 원거래번호
                 .filler("");
 
 
         KRW0700100 data = new KRW0700100()
-                .masterAccount(inet.data().getString("acqAccount"));
+                .masterAccount(profileMap.getString("acqAccount"));
 
 
-        if(inet.data().isEmpty("inqueryDay")){
+        if(CommonUtils.isBlank(inqueryDay)){
             return getErrorMessage("조회일자 누락 inqueryDay");
         }
 
-        if(inet.data().isEmpty("acqBankCd")){
+        if(profileMap.isBlank("acqBankCd")){
             return getErrorMessage("모계좌은행코드 누락 acqBankCd ");
         }
 
-        if(inet.data().isEmpty("acqAccount")){
+        if(profileMap.isBlank("acqAccount")){
             return getErrorMessage("모계좌번호 누락 acqAccount ");
         }
 
@@ -478,6 +433,14 @@ public class HyphenPisp {
     }
 
 
+
+    /** 모계좌를 사용하는 전문의 공통 헤더에 DB의 식별코드와 업체코드를 넣는다. */
+    private KRWHead bankHead() {
+        return new KRWHead()
+                .trCd(profileMap.getString("trCd"))
+                .company(profileMap.getString("company"))
+                .bankCd(profileMap.getString("acqBankCd"));
+    }
 
     public byte[] execute(byte[] request) {
 
@@ -525,8 +488,8 @@ public class HyphenPisp {
                     socket.getLocalSocketAddress(), socket.getRemoteSocketAddress(), encrypted.length);
             if (request.length == FRAME_LENGTH && "0600300".equals(CommonUtils.toString(request, 19, 7, HYPHEN_CHARSET))) {
                 KRWHead sentHead = new KRWHead(request);
-                logger.info("Hyphen 잔액 조회 전문 송신 완료: requestTrxCode=0600300, company={}, seqNo={}",
-                        sentHead.getCompany(), sentHead.getSeqNo());
+                logger.info("Hyphen 잔액 조회 전문 송신 완료: requestTrxCode=0600300, trCd={}, company={}, seqNo={}",
+                        sentHead.getTrCd(), sentHead.getCompany(), sentHead.getSeqNo());
             }
 
             phase = "READ_HEADER";
@@ -616,11 +579,11 @@ public class HyphenPisp {
         byte[] init = null;
         if(CommonUtils.toString(request,9,3).equals("FCS")){
             logger.info("encrypt : {},{}",HYPHEN_FCS_SVC_CODE,new String(request,9,3));
-            init = (HYPHEN_FCS_SVC_CODE+inet.data().getString("acqKey2")).getBytes();
+            init = (HYPHEN_FCS_SVC_CODE+profileMap.getString("acqKey2")).getBytes();
 
         }else{
             logger.info("encrypt : {}",HYPHEN_FRIM_SVC_CODE);
-            init = (HYPHEN_FRIM_SVC_CODE+inet.data().getString("acqKey2")).getBytes();
+            init = (HYPHEN_FRIM_SVC_CODE+profileMap.getString("acqKey2")).getBytes();
         }
         buf = new byte[init.length+request.length];
         System.arraycopy(init,0, buf, 0, init.length);
@@ -694,7 +657,7 @@ public class HyphenPisp {
 
 
     private String getSequence() {
-        String hqId = inet == null ? "" : inet.data().getString("hqId");
+        String hqId = profileMap.getString("hqId");
         if(hqId == null || !hqId.matches("[A-Za-z0-9_-]{1,24}")) {
             throw new IllegalStateException("기관 일련번호를 나눌 모계좌 ID 가 없습니다.");
         }

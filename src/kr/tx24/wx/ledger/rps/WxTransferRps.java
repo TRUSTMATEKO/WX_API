@@ -121,7 +121,7 @@ public final class WxTransferRps {
         String                          hqId     = ownerList.get(0).getString("hqId");
         String                          trace    = inMap.getString("traceId");
         List<SharedMap<String, Object>> bankList = lockRows(db, "HQ_ACCNT", trace, new Retrieve("HQ_ACCNT")
-                .columns("id,balance,reservedAmt,balance-reservedAmt AS payable,alarmBalance,acq,acqId,settingRev")
+                .columns("id,balance,reservedAmt,balance-reservedAmt AS payable,alarmBalance,acq,trCd,company,settingRev")
                 .column("COALESCE((SELECT MAX(t.idx) FROM TRX_HQ t WHERE t.hqId=HQ_ACCNT.id),0) balanceRevision")
                 .column("bankCd AS acqBankCd,accntNo AS acqAccount,COALESCE(key2,'') AS acqKey2")
                 .where("id=? AND status='사용'")
@@ -166,10 +166,11 @@ public final class WxTransferRps {
         }
 
         // 기관 연동 설정은 차감 전에 확인한다. 보낼 수 없는 요청을 접수하면 잔액만 묶인다.
-        SharedMap<String, Object> upstreamMap = upstream(hqId, bankList.get(0));
+        SharedMap<String, Object> bankMap     = bankList.get(0);
+        SharedMap<String, Object> upstreamMap = upstream(hqId, bankMap);
         if (upstreamMap == null) {
             logger.warn("모계좌 기관 연동 설정이 없어 송금을 접수하지 않는다: hqId={}, acq={}",
-                    hqId, bankList.get(0).getString("acq"));
+                    hqId, bankMap.getString("acq"));
             throw new LedgerEx(LedgerCode.UNAVAILABLE, "기관 연동 설정이 없어 송금 접수가 중지되었습니다.");
         }
 
@@ -270,18 +271,20 @@ public final class WxTransferRps {
      */
     static SharedMap<String, Object> upstream(String hqId, SharedMap<String, Object> bankMap) {
 
-        if (!"HYPHEN".equals(bankMap.getString("acq")) || !WalletPolicy.isValidAcqSid(bankMap.getString("acqId"))
+        String trCd    = bankMap.getString("trCd");
+        String company = bankMap.getString("company");
+        if (!bankMap.isEquals("acq", "HYPHEN") || !WalletPolicy.isValidHyphenHeader(trCd, company)
                 || bankMap.isBlank("acqBankCd")
                 || bankMap.isBlank("acqAccount") || bankMap.isBlank("acqKey2")) {
-            logger.debug("모계좌 기관 연동 설정 미완성: hqId={}, acq={}, acqId={}",
-                    hqId, bankMap.getString("acq"), bankMap.getString("acqId"));
+            logger.debug("모계좌 기관 연동 설정 미완성: hqId={}, acq={}", hqId, bankMap.getString("acq"));
             return null;
         }
         // 모계좌 ID 는 기관 거래 일련번호를 모계좌별로 나누는 키에 쓴다. 보호값이 아니다.
         return SharedMap.<String, Object>of()
                 .add("hqId", hqId)
                 .add("acq", bankMap.getString("acq"))
-                .add("acqSid", bankMap.getString("acqId"))
+                .add("trCd", trCd)
+                .add("company", company)
                 .add("acqBankCd", bankMap.getString("acqBankCd"))
                 .add("acqAccount", bankMap.getString("acqAccount"))
                 .add("acqKey2", bankMap.getString("acqKey2"))
@@ -990,7 +993,7 @@ public final class WxTransferRps {
     private static SharedMap<String, Object> claimRecovery(Connection db, String trxId) throws SQLException {
 
         List<SharedMap<String, Object>> candidateList = rows(db, """
-                SELECT t.status,t.bankTrxId,t.hqId,h.acq,h.acqId,h.bankCd acqBankCd,
+                SELECT t.status,t.bankTrxId,t.hqId,h.acq,h.trCd,h.company,h.bankCd acqBankCd,
                        h.accntNo acqAccount,COALESCE(h.key2,'') acqKey2,
                        CAST(UNIX_TIMESTAMP(GREATEST(t.regDate,COALESCE(t.recoveryCheckedAt,t.regDate)))*1000 AS SIGNED)
                        +? AS dueMs,

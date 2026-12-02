@@ -44,7 +44,7 @@ public final class HqWithdrawRps {
             // 모계좌와 본사 Wallet을 먼저 잠가 출금 가능액 확인과 선차감 사이에 잔액이 바뀌지 않게 한다.
             SharedMap<String, Object> bankMap = tx.select(new Retrieve("HQ_ACCNT")
                     .columns("id hqId,acq,acqId acqSid,bankCd acqBankCd,accntNo acqAccount,key2 acqKey2")
-                    .column("alarmBalance,withdrawBankCd bankCd,withdrawAccntNo accntNo,withdrawAccntNoEnc cipher")
+                    .column("trCd,company,alarmBalance,withdrawBankCd bankCd,withdrawAccntNo accntNo,withdrawAccntNoEnc cipher")
                     .column("withdrawHolder holder,settingRev,status")
                     .column("COALESCE((SELECT MAX(t.idx) FROM TRX_HQ t WHERE t.hqId=HQ_ACCNT.id),0) balanceRevision")
                     .where("id=?")
@@ -109,7 +109,8 @@ public final class HqWithdrawRps {
             }
             String plain = new String(decoded, java.nio.charset.StandardCharsets.US_ASCII);
             if (!plain.matches("[0-9]{1,20}") || !bankMap.isEquals("acq", "HYPHEN")
-                    || !WalletPolicy.isValidAcqSid(bankMap.getString("acqSid"))) {
+                    || !WalletPolicy.isValidAcqSid(bankMap.getString("acqSid"))
+                    || !WalletPolicy.isValidHyphenHeader(bankMap.getString("trCd"), bankMap.getString("company"))) {
                 throw refused("출금 계좌 또는 기관 설정을 확인해 주세요.");
             }
 
@@ -400,7 +401,7 @@ public final class HqWithdrawRps {
 
         RecordSet result = new Retrieve().select("""
                 SELECT x.id,x.status,x.bankTrxId,x.hqId,x.acqSid,x.sourceBank acqBankCd,x.sourceAccount acqAccount,
-                       h.key2 acqKey2,h.acq,h.alarmBalance FROM TRX_HQ_WITHDRAW x
+                       h.key2 acqKey2,h.acq,h.trCd,h.company,h.alarmBalance FROM TRX_HQ_WITHDRAW x
                   LEFT JOIN HQ_ACCNT h ON h.id=x.hqId AND h.acqId=x.acqSid AND h.bankCd=x.sourceBank AND h.accntNo=x.sourceAccount
                  WHERE x.status IN ('접수','처리중','미확인') AND x.regDate<NOW()-INTERVAL 2 MINUTE
                    AND (x.checkedAt IS NULL OR x.checkedAt<=NOW()-INTERVAL 2 MINUTE)
