@@ -7,13 +7,19 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import kr.tx24.lib.inter.INet;
 import kr.tx24.lib.lang.IDUtils;
+import kr.tx24.lib.lang.MaskUtils;
 import io.netty.handler.ipfilter.IpFilterRuleType;
 import io.netty.handler.ipfilter.IpSubnetFilterRule;
 import io.netty.util.NetUtil;
 import kr.tx24.lib.map.SharedMap;
 import kr.tx24.lib.mapper.JacksonUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 /**
  * 내부 구간의 단일 INet 수신·인증·응답 계약이다. HTTP 대체 경로를 제공하지 않는다.
@@ -28,8 +34,15 @@ import kr.tx24.lib.mapper.JacksonUtils;
  */
 public final class INetUtils {
 
+    private static final Logger logger = LoggerFactory.getLogger(INetUtils.class);
+    private static final JacksonUtils LOG_JSON = JacksonUtils.get().compact();
+
     /** 추적번호 모양. 내부 구간은 8자리 영숫자만 쓴다. */
     private static final String TRACE = "[A-Za-z0-9]{8}";
+
+    private static final Set<String> LOG_FIELDS = Set.of("walletId", "merchant", "hqId", "trxId", "trackId",
+            "acqTrxId", "trxDay", "bankCd", "amount", "feeAmt", "feeVat", "fee", "balance", "availableBalance",
+            "depositId", "invoiceId", "hookId", "generation", "changed", "result", "code", "resultCd", "rootResultCd");
 
     /** 내부 통신은 상태 없는 함수로 재사용한다. */
     private INetUtils() {
@@ -92,14 +105,18 @@ public final class INetUtils {
         if (json == null || json.isBlank() || json.getBytes(StandardCharsets.UTF_8).length > maximum) {
             throw new IllegalArgumentException();
         }
+        SharedMap<String, Object> resultMap;
         try {
-            SharedMap<String, Object> resultMap = JacksonUtils.get().getMapper()
+            resultMap = JacksonUtils.get().getMapper()
                     .readValue(json, new TypeReference<SharedMap<String, Object>>() { });
             if (resultMap == null) throw new IllegalArgumentException();
-            return resultMap;
         } catch (Exception ex) {
             throw new IllegalArgumentException("내부 JSON 요청을 확인하세요.");
         }
+
+        String trace = inet.data().getString("x-trace-id");
+        logRequest(inet.head().getString("target"), trace.matches(TRACE) ? trace : "", resultMap);
+        return resultMap;
     }
 
     /** 수신 전후 공통: 명시된 IP/CIDR만 허용하고 잘못된 설정은 거절한다. */
@@ -130,20 +147,56 @@ public final class INetUtils {
     public static INet response(INet request, SharedMap<String, Object> bodyMap) {
 
         String trace = request.data().getString("x-trace-id");
-        return response(trace.matches(TRACE) ? trace : IDUtils.getRandom(8), bodyMap);
+        return response(request, trace.matches(TRACE) ? trace : IDUtils.getRandom(8), bodyMap);
     }
 
     /** 고객사 업무와 내부 요청에서 확정한 추적번호를 본문과 응답 헤더에 함께 기록한다. */
-    public static INet response(String trace, SharedMap<String, Object> bodyMap) {
+    public static INet response(INet request, String trace, SharedMap<String, Object> bodyMap) {
 
         bodyMap.put("traceId", trace);
+        String json = JacksonUtils.get().toJson(bodyMap);
+
+        if (logger.isInfoEnabled()) {
+            SharedMap<String, Object> logMap = logFields(bodyMap);
+            if (bodyMap.get("data") instanceof Map<?, ?> dataMap) {
+                logMap.put("data", logFields(dataMap));
+            }
+            logger.info("INet 응답: target={}, trace={}, inetId={}, data={}",
+                    request.head().getString("target"), trace, MDC.get("id"), LOG_JSON.toJson(logMap));
+        }
 
         return new INet()
                 .head("result", true)
                 .head("X-Trace-Id", trace)
                 .head("contentType", "application/json")
                 .head("charset", "UTF-8")
-                .data("response", JacksonUtils.get().toJson(bodyMap));
+                .data("response", json);
+    }
+
+    /** 인증을 통과한 고객사 및 내부 INet 요청에서 정해진 업무 필드만 기록한다. */
+    public static void logRequest(String target, String trace, SharedMap<String, Object> bodyMap) {
+
+        if (logger.isInfoEnabled()) {
+            logger.info("INet 요청: target={}, trace={}, inetId={}, data={}",
+                    target, trace, MDC.get("id"), LOG_JSON.toJson(logFields(bodyMap)));
+        }
+    }
+
+    /** 업무 식별값과 숫자·결과 필드를 골라 로그에 쓰고 계좌번호는 마스킹한다. */
+    private static SharedMap<String, Object> logFields(Map<?, ?> bodyMap) {
+
+        SharedMap<String, Object> logMap = SharedMap.of();
+        for (String field : LOG_FIELDS) {
+            Object value = bodyMap.get(field);
+            if (value instanceof Number || value instanceof Boolean || value instanceof String text && text.length() <= 80) {
+                logMap.put(field, value);
+            }
+        }
+
+        if (bodyMap.get("accntNo") instanceof String account && account.matches("[0-9*]{1,32}")) {
+            logMap.put("accntNo", account.length() < 5 ? "*".repeat(account.length()) : MaskUtils.account(account));
+        }
+        return logMap;
     }
 
     /** 내부 오류는 키·원문·계좌를 포함하지 않는 코드와 공개 문구만 반환한다. */

@@ -45,6 +45,7 @@ public final class AuthorizeSvc {
         etx.setKeyHash(CommonUtils.hashSHA256(etx.getAuthorization()));
 
         // 원장은 키 해시로 Wallet을 찾고 TX24_HTTP가 전달한 remoteIp를 해당 Wallet의 등록 IP와 대조한다.
+        logger.info("Wallet 원장 인증 요청: action={}, trace={}", etx.getAction(), etx.getTrace());
         SharedMap<String, Object> replyMap;
         try {
             replyMap = ledger.authorize(etx.getKeyHash(), etx.getClientIp(), etx.getTrace());
@@ -68,7 +69,7 @@ public final class AuthorizeSvc {
                 .add("walletId", etx.getWalletId())
                 .add("mchtId", dataMap.getString("mchtId"))
                 .add("apiKeyIdx", dataMap.getLong("idx")));
-        logger.debug("Wallet 인증 완료: action={}, walletId={}, trace={}",
+        logger.info("Wallet 인증 완료: action={}, walletId={}, trace={}",
                 etx.getAction(), etx.getWalletId(), etx.getTrace());
     }
 }

@@ -3,12 +3,14 @@ package kr.tx24.wx.config;
 import kr.tx24.lib.db.RecordSet;
 import kr.tx24.lib.db.Retrieve;
 import kr.tx24.lib.kms.KMSUtils;
+import kr.tx24.lib.lb.LoadBalancer;
 import kr.tx24.lib.map.SharedMap;
 import kr.tx24.lib.redis.RedisTextUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /** CONFIG가 원본이며 Redis에는 변경 버전만 둔다. 서비스마다 사용할 열만 읽는다. */
@@ -23,8 +25,24 @@ public final class InternalApiConfig {
 
     public InternalApiConfig(boolean receiver) {
 
-        columns = receiver ? "apiConfigVersion,apiKeyEnc,apiPreviousKeyEnc,apiGatewayIps,apiInternalIps"
-                : "apiConfigVersion,apiKeyEnc";
+        columns = receiver ? "apiConfigVersion,apiNlb,apiKeyEnc,apiPreviousKeyEnc,apiGatewayIps,apiInternalIps"
+                : "apiConfigVersion,apiNlb,apiKeyEnc";
+    }
+
+    /** 내부 호출에서 사용할 NLB 그룹을 같은 CONFIG 설정에서 읽는다. */
+    public static String nlbGroup(SharedMap<String, Object> rowMap) {
+
+        String group = rowMap.getString("apiNlb", "WX_API").strip();
+        if (!group.matches("[A-Za-z0-9_.-]{1,64}")) {
+            throw new IllegalStateException("CONFIG.apiNlb 형식을 확인하세요.");
+        }
+        return group;
+    }
+
+    /** 설정한 NLB 그룹이 현재 로딩된 주소를 갖는지 확인한다. */
+    public static boolean isNlbGroupAvailable(String group) {
+
+        return LoadBalancer.isEnabled() && !LoadBalancer.getServerList().getOrDefault(group, List.of()).isEmpty();
     }
 
     /** 변경 통지는 1초 단위로 확인하며 Redis 재시작이나 통지 누락은 DB 재조회로 복구한다. */

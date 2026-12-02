@@ -3,7 +3,6 @@ package kr.tx24.wx.api.svc;
 import kr.tx24.inet.mapper.Autowired;
 import kr.tx24.lib.map.SharedMap;
 import kr.tx24.lib.map.TypeRegistry;
-import kr.tx24.lib.mapper.JacksonUtils;
 import kr.tx24.wx.api.WalletConfig;
 import kr.tx24.wx.api.WalletPolicy;
 import kr.tx24.wx.api.WalletException;
@@ -47,13 +46,15 @@ public final class AdminLedgerSvc {
         SharedMap<String, Object> inputMap = validator.balance(inMap);
         verifyInternal("bank/balance", inputMap, clientIp, trace);
 
-        logger.info("모계좌 잔액 조회 INet 수신 본문: payload={}, trace={}",
-                JacksonUtils.get().toJson(inputMap), trace);
         String hqId = inputMap.getString("hqId");
+        logger.info("모계좌 잔액 조회 접수: hqId={}, trace={}", hqId, trace);
         SharedMap<String, Object> jobMap = ledger.balanceAccount(hqId);
         if (jobMap == null) throw new WalletException("W009", "사용 중인 모계좌를 찾을 수 없습니다.");
         String deferred = "진행 중인 거래 또는 모계좌 변경으로 잔액 갱신을 보류했습니다.";
-        if (jobMap.getLong("reservedAmt") != 0) return WalletResult.of("0000", deferred, trace);
+        if (jobMap.getLong("reservedAmt") != 0) {
+            logger.info("진행 중인 거래로 모계좌 잔액 갱신 보류: hqId={}, trace={}", hqId, trace);
+            return WalletResult.of("0000", deferred, trace);
+        }
 
         SharedMap<String, Object> responseMap;
         if ("test".equals(WalletConfig.upstreamEnv())) {
@@ -93,7 +94,12 @@ public final class AdminLedgerSvc {
         }
         SharedMap<String, Object> resultMap = confirmed("bank/balance", ledger.refreshBalance(jobMap,
                 responseMap.getLong("balance"), inputMap.getString("userId"), trace), trace);
-        if (resultMap.getBoolean("deferred")) return WalletResult.of("0000", deferred, trace);
+        if (resultMap.getBoolean("deferred")) {
+            logger.info("원장 확인 결과 모계좌 잔액 갱신 보류: hqId={}, trace={}", hqId, trace);
+            return WalletResult.of("0000", deferred, trace);
+        }
+        logger.info("모계좌 잔액 대조 완료: hqId={}, reported={}, changed={}, trace={}",
+                hqId, resultMap.getLong("reported"), resultMap.getBoolean("changed"), trace);
         return reply(resultMap.getBoolean("changed") ? "모계좌 잔액을 갱신했습니다." : "기관 잔액과 일치합니다.",
                 resultMap, trace, "hqId", "reported", "changed");
     }
@@ -126,7 +132,10 @@ public final class AdminLedgerSvc {
 
         SharedMap<String, Object> inputMap = validator.reverse(inMap);
         verifyInternal("transfer/reverse", inputMap, clientIp, trace);
+        logger.info("송금 운영자 정정 접수: trxId={}, trace={}", inputMap.getString("trxId"), trace);
         SharedMap<String, Object> dataMap = confirmed("transfer/reverse", ledger.reverse(inputMap, trace), trace);
+        logger.info("송금 운영자 정정 완료: trxId={}, status={}, changed={}, trace={}",
+                dataMap.getString("trxId"), dataMap.getString("status"), dataMap.getBoolean("changed"), trace);
         kr.tx24.wx.api.utils.NotificationUtils.transferFailure(dataMap.getString("trxId"));
         return reply("송금을 실패로 정정했습니다.", dataMap, trace, "trxId", "status", "changed", "amount");
     }
@@ -206,6 +215,8 @@ public final class AdminLedgerSvc {
 
         SharedMap<String, Object> replyMap = ledger.rejectDeposit(inputMap, trace);
         SharedMap<String, Object> dataMap  = confirmed("deposit/reject", replyMap, trace);
+        logger.info("입금 반려 완료: depositId={}, status={}, trace={}",
+                dataMap.getString("id"), dataMap.getString("status"), trace);
 
         return reply("입금을 반려로 종결했습니다.", dataMap, trace, "id", "status");
     }
@@ -265,6 +276,8 @@ public final class AdminLedgerSvc {
 
         SharedMap<String, Object> replyMap = ledger.webhookRetry(inputMap, trace);
         SharedMap<String, Object> dataMap  = confirmed("webhook/retry", replyMap, trace);
+        logger.info("웹훅 재발송 상태 확인: hookId={}, changed={}, trace={}",
+                dataMap.getString("id"), dataMap.getBoolean("changed"), trace);
 
         return reply(dataMap.getBoolean("changed") ? "웹훅을 다시 발송 대기로 돌렸습니다."
                 : "이미 대기 중이거나 발송 이력을 찾을 수 없습니다.", dataMap, trace, "id", "changed");

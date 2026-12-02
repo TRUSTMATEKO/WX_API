@@ -31,6 +31,9 @@ public final class WalletSvc {
 
         // 잔액과 거래내역은 API 키로 확인된 Wallet 범위에서 조회한다.
         inputMap.put("walletId", etx.getWalletId());
+        logger.info("Wallet 원장 조회 요청: action={}, walletId={}, trxId={}, trackId={}, trxDay={}, trace={}",
+                action, etx.getWalletId(), inputMap.getString("trxId"), inputMap.getString("trackId"),
+                inputMap.getString("trxDay"), trace);
         SharedMap<String, Object> replyMap;
         try {
             replyMap = ledger.query(action, inputMap, etx.getKeyHash(), etx.getClientIp(), trace);

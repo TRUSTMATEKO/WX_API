@@ -42,6 +42,8 @@ public final class HolderSvc {
         inputMap.put("requestHash", etx.getIo().getString("requestHash"));
 
         String env = WalletConfig.upstreamEnv();
+        logger.info("예금주 조회 준비: walletId={}, trackId={}, env={}, trace={}",
+                etx.getWalletId(), inputMap.getString("trackId"), env, etx.getTrace());
         HolderProvider provider = "test".equals(env) ? HolderSvc::testHolder
                 : HolderProvider.open(ledger.holderConfig(env), env);
 
@@ -63,7 +65,7 @@ public final class HolderSvc {
         }
 
         String trxId = acceptedMap.getString("trxId");
-        logger.info("예금주 조회 접수 완료: env={}, trxId={}, bankCd={}, feeAmt={}, trace={}",
+        logger.info("예금주 조회 접수 완료, 기관 조회 시작: env={}, trxId={}, bankCd={}, feeAmt={}, trace={}",
                 env, trxId, acceptedMap.getString("bankCd"), acceptedMap.getLong("feeAmt"), etx.getTrace());
 
         SharedMap<String, Object> repliedMap;
@@ -120,7 +122,10 @@ public final class HolderSvc {
                     .add("outcome", outcome)
                     .add("responseCode", code);
             SharedMap<String, Object> settledMap = ledger.holderConfirm(commandMap, etx.getTrace());
-            if (!settledMap.getBoolean("result")) {
+            if (settledMap.getBoolean("result")) {
+                logger.info("예금주 조회 원장 확정 완료: trxId={}, outcome={}, trace={}",
+                        trxId, outcome, etx.getTrace());
+            } else {
                 logger.info("예금주 조회 확정이 거절되었다: trxId={}, outcome={}, code={}, trace={}",
                         trxId, outcome, settledMap.getString("code"), etx.getTrace());
             }

@@ -25,26 +25,11 @@ import java.time.LocalDateTime;
 import java.security.KeyFactory;
 import java.security.SecureRandom;
 import java.security.spec.RSAPublicKeySpec;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 public class HyphenPisp {
 
     private static final Logger logger = LoggerFactory.getLogger(HyphenPisp.class);
-
-    private static final ScheduledThreadPoolExecutor SOCKET_TIMEOUTS = socketTimeouts();
-
-    private static ScheduledThreadPoolExecutor socketTimeouts() {
-
-        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
-            Thread thread = new Thread(task, "wx-hyphen-timeout");
-            thread.setDaemon(true);
-            return thread;
-        });
-        executor.setRemoveOnCancelPolicy(true);
-        return executor;
-    }
 
     private static final Charset HYPHEN_CHARSET      = Charset.forName("KSC5601");
     private static final String HYPHEN_REDIS_SEQ	= "WX:HYPHEN:";    //WX 는 모계좌별로 분리
@@ -297,8 +282,6 @@ public class HyphenPisp {
             resultMap.put("resultMsg", ExtCode.getBankMessage(resHead.getBankCd(),resHead.getAcqResultCd()));
         }
 
-        logger.info("result : {},{},{}", resultMap.getString("acqTrxId"), resultMap.getString("acqResultCd"), resultMap.getString("acqResultMsg"));
-        logger.info("result : {},{},{}", resultMap.getString("acqTrxId"), resultMap.getString("resultCd"), resultMap.getString("resultMsg"));
         return resultMap;
     }
 
@@ -365,6 +348,8 @@ public class HyphenPisp {
         if (!current.matches("[0-9]{1,13}") || !sign.matches("[+-]?")) return resultMap;
         resultMap.put("balance"         , Long.parseLong(sign + current));
         resultMap.put("availableBalance", CommonUtils.parseLong(resData.getSign()+resData.getPayAmount()));
+
+        logger.info("balance : {}, availableBalance : {}", resultMap.getLong("balance"), resultMap.getLong("availableBalance"));
 
         return resultMap;
     }
@@ -453,7 +438,6 @@ public class HyphenPisp {
 
         byte[] response = null;
         String phase = "INIT";
-        ScheduledFuture<?> timeout = null;
 
         // UUID 대신 SecureRandom 사용
         byte[] key = new byte[16];
@@ -461,21 +445,10 @@ public class HyphenPisp {
 
         try (Socket socket = new Socket()) {
 
-            if (timeoutMillis > 0) {
-                long remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMillis) - (System.nanoTime() - start);
-                timeout = SOCKET_TIMEOUTS.schedule(() -> {
-                    try {
-                        socket.close();
-                    } catch (IOException failure) {
-                        logger.debug("기관 통신 제한시간 도달 후 소켓 종료 실패", failure);
-                    }
-                }, remaining, TimeUnit.NANOSECONDS);
-            }
-
-            logger.info("Hyphen 송신 시작: ip={}, port={}, requestLength={}", host, port, request.length);
+            logger.info("wx >> hyphen :[{}],{},{},{}",CommonUtils.toString(request,0,100,HYPHEN_CHARSET), host, port, request.length);
 
             socket.setTcpNoDelay(true);
-            socket.setSoTimeout(timeoutMillis > 0 ? timeoutMillis : HYPHEN_READ_TIMEOUT);
+            socket.setSoTimeout(HYPHEN_READ_TIMEOUT);
 
             phase = "CONNECT";
             socket.connect(new InetSocketAddress(host, port), HYPHEN_CONNECT_TIMEOUT);
@@ -494,8 +467,9 @@ public class HyphenPisp {
 
             phase = "READ_HEADER";
             InputStream in = socket.getInputStream();
+            long readStart = System.nanoTime();
             // Header(4Byte)
-            byte[] header = read(in, 4);
+            byte[] header = read(socket, in, 4, readStart, timeoutMillis);
             // Binary Int Length
             int length = CommonUtils.parseInt(CommonUtils.toString(header,HYPHEN_CHARSET));
 
@@ -503,14 +477,13 @@ public class HyphenPisp {
                 throw new IOException("Invalid packet length : " + length);
             }
             phase = "READ_BODY";
-            byte[] body = read(in, length);
+            byte[] body = read(socket, in, length, readStart, timeoutMillis);
             logger.info("Hyphen TCP 수신 완료: wireLength={}", header.length + body.length);
 
             phase = "DECRYPT";
             response = decrypt(key, body);
-            if (timeoutMillis > 0 && System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis)) {
-                response = null;
-                throw new SocketTimeoutException("기관 통신 제한시간 초과");
+            if(response != null) {
+                logger.info("wx << hyphen :[{}]", CommonUtils.toString(response, 0, 100, HYPHEN_CHARSET));
             }
 
         }catch (SocketTimeoutException e) {
@@ -528,8 +501,6 @@ public class HyphenPisp {
 
         }catch (Exception e) {
             logger.warn("Hyphen 처리 중 예기치 않은 오류 발생 (단계: {})", phase, e);
-        } finally {
-            if (timeout != null) timeout.cancel(false);
         }
 
         if (response == null) {
@@ -538,17 +509,29 @@ public class HyphenPisp {
                     "X000X000".getBytes(HYPHEN_CHARSET),0,response,47,8);
         }
 
+        logger.info("ksResultCd : {}, acqResultCd : {}", CommonUtils.toString(response,47,4),CommonUtils.toString(response,51,4));
+
         logger.info("hyphen elapsed : {} ms",
                 String.format("%.3f",
                         (System.nanoTime() - start) / 1_000_000d));
+
+
         return response;
     }
 
-    private static byte[] read(InputStream in, int length) throws IOException {
+    private static byte[] read(Socket socket, InputStream in, int length, long readStart, int timeoutMillis) throws IOException {
 
         byte[] data = new byte[length];
         int pos = 0;
         while (pos < length) {
+            if (timeoutMillis > 0) {
+                long remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMillis) - (System.nanoTime() - readStart);
+                if (remaining <= 0) {
+                    throw new SocketTimeoutException("기관 응답 수신 제한시간 초과");
+                }
+                socket.setSoTimeout((int) (TimeUnit.NANOSECONDS.toMillis(remaining - 1) + 1));
+            }
+
             int n = in.read(data, pos, length - pos);
             if (n < 0) {
                 throw new EOFException("Connection closed. expected=" + length + ", received=" + pos);

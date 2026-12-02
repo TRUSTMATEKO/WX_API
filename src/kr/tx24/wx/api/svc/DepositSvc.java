@@ -69,12 +69,17 @@ public final class DepositSvc {
         if (inMap.isEquals("messageType", "0400100") || (inMap.isBlank("messageType")
                 && inMap.containsKey("parentAccount") && inMap.containsKey("recvAccount") && inMap.containsKey("seqNo"))) {
             SharedMap<String, Object> noticeMap = validator.transferFailure(inMap);
+            logger.info("타행이체불능 통지 원장 반영 요청: trace={}", trace);
             SharedMap<String, Object> replyMap = ledger.transferFailure(noticeMap, trace);
             if (!replyMap.getBoolean("result")) {
                 SharedMap<String, Object> refusedMap = WalletResult.ledger("transfer/failure-notify", replyMap, trace);
+                logger.info("타행이체불능 통지 반영 거절: resultCd={}, trace={}", refusedMap.getString("resultCd"), trace);
                 throw new WalletException(refusedMap.getString("resultCd"), refusedMap.getString("advanceMsg"));
             }
             SharedMap<String, Object> dataMap = replyMap.getMap("data", TypeRegistry.MAP_SHAREDMAP_OBJECT);
+            logger.info("타행이체불능 통지 원장 처리 완료: trxId={}, beforeStatus={}, status={}, changed={}, trace={}",
+                    dataMap.getString("trxId"), dataMap.getString("beforeStatus"), dataMap.getString("status"),
+                    dataMap.getBoolean("changed"), trace);
             if (dataMap.getBoolean("changed") && dataMap.isEquals("beforeStatus", "성공")) {
                 kr.tx24.wx.api.utils.NotificationUtils.transferFailure(dataMap.getString("trxId"));
             }
@@ -159,6 +164,7 @@ public final class DepositSvc {
                 return false;
             }
 
+            logger.info("모계좌 대조용 기관 잔액 조회 요청: hqId={}, depositId={}, trace={}", hqId, depositId, trace);
             SharedMap<String, Object> repliedMap = UpstreamSvc.open(TransferSvc.upstream(dataMap)).balance();
             if (!WalletPolicy.SUCCEEDED.equals(repliedMap.getString("acqResultCd"))
                     || !repliedMap.containsKey("balance")) {
@@ -176,6 +182,7 @@ public final class DepositSvc {
                 return false;
             }
             if (resultMap.getBoolean("deferred")) {
+                logger.info("원장 상태 변경으로 모계좌 잔액 대조 보류: hqId={}, depositId={}, trace={}", hqId, depositId, trace);
                 return false;
             }
 

@@ -1,13 +1,13 @@
 package kr.tx24.wx.api.svc;
 
 import kr.tx24.inet.mapper.Autowired;
-import kr.tx24.lib.lang.MaskUtils;
 import kr.tx24.lib.map.SharedMap;
 import kr.tx24.wx.api.WalletException;
 import kr.tx24.wx.api.WalletResult;
 import kr.tx24.wx.api.ctx.WalletContext;
 import kr.tx24.wx.api.ctx.WalletContextLoader;
 import kr.tx24.wx.api.rps.WalletLedgerRps;
+import kr.tx24.wx.api.utils.INetUtils;
 import kr.tx24.wx.api.vld.TransferValidator;
 import kr.tx24.wx.api.vld.WalletValidator;
 import org.slf4j.Logger;
@@ -96,11 +96,12 @@ public final class WalletFlowSvc {
         SharedMap<String, Object> replyMap;
         try {
             validator.required(etx);
+            INetUtils.logRequest("/api/v1/wallet/" + etx.getIo().getString("apiCode"), trace,
+                    etx.getInput().copy().add("walletId", etx.getWalletId()));
 
             // 송금은 인증된 Wallet과 지급 전문으로 서명을 확인한 뒤에만 선차감할 수 있다.
             switch (action) {
                 case "payout" -> {
-                    logTransferRequest(etx);
                     transferValidator.isTransferable(etx);
                     replyMap = transferSvc.transfer(etx);
                 }
@@ -122,17 +123,6 @@ public final class WalletFlowSvc {
         logger.info("응답: action={}, walletId={}, resultCd={}, trace={}",
                 action, etx.getWalletId(), replyMap.getString("resultCd"), trace);
         return replyMap;
-    }
-
-    /** 송금 요청의 서명 확인과 원장 접수 전에 주문번호와 수취 계좌를 추적 로그에 남긴다. */
-    private static void logTransferRequest(WalletContext etx) {
-
-        SharedMap<String, Object> inputMap = etx.getInput();
-        String accntNo = inputMap.getString("accntNo");
-        String masked  = accntNo.length() < 5 ? "*".repeat(accntNo.length()) : MaskUtils.account(accntNo);
-
-        logger.info("송금 요청: walletId={}, trackId={}, bankCd={}, accntNo={}, trace={}",
-                etx.getWalletId(), inputMap.getString("trackId"), inputMap.getString("bankCd"), masked, etx.getTrace());
     }
 
     /**

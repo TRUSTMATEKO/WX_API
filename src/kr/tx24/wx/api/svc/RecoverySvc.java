@@ -30,7 +30,7 @@ public final class RecoverySvc {
         // 본사 출금 재조회가 끝난 뒤 고객사 송금을 처리 직전에 한 건씩 선점한다.
         SharedMap<String, Object> hqMap;
         try {
-            hqMap = new HqWithdrawSvc(ledger).recover(batchSize);
+            hqMap = new HqWithdrawSvc(ledger).recover(batchSize, trace);
         } catch (RuntimeException failure) {
             logger.info("본사 출금 재조회 목록 조회 실패: type={}, trace={}", failure.getClass().getSimpleName(), trace);
             logger.debug("본사 출금 재조회 목록 예외 상세: trace={}", trace, failure);
@@ -65,10 +65,14 @@ public final class RecoverySvc {
             }
         }
 
-        if (checked > 0) {
-            logger.info("송금 재조회 결과: checked={}, settled={}, requeued={}, trace={}", checked, settled, requeued, trace);
+        int totalChecked  = checked + hqMap.getInt("checked");
+        int totalSettled  = settled + hqMap.getInt("settled");
+        int totalRequeued = requeued + hqMap.getInt("requeued");
+        if (totalChecked > 0) {
+            logger.info("송금 및 본사 출금 재조회 결과: checked={}, settled={}, requeued={}, trace={}",
+                    totalChecked, totalSettled, totalRequeued, trace);
         }
-        return counts(checked + hqMap.getInt("checked"), settled + hqMap.getInt("settled"), requeued + hqMap.getInt("requeued"));
+        return counts(totalChecked, totalSettled, totalRequeued);
     }
 
     /** 작업기 주기에 입금 이후 보류된 모계좌 한 건을 새로운 기관 잔액으로 대조한다. */
@@ -79,6 +83,8 @@ public final class RecoverySvc {
             return counts(0, 0, 0);
         }
 
+        logger.info("모계좌 잔액 재대조 대상 선점: hqId={}, depositId={}, trace={}",
+                jobMap.getString("hqId"), jobMap.getString("id"), trace);
         boolean completed = DepositSvc.syncBankBalance(ledger, jobMap, trace);
         return counts(1, completed ? 1 : 0, completed ? 0 : 1);
     }
@@ -88,15 +94,20 @@ public final class RecoverySvc {
 
         String trxId = rowMap.getString("trxId");
         if (rowMap.isEquals("status", "접수")) {
-            return ledger.expireUnsent(trxId);
+            boolean expired = ledger.expireUnsent(trxId);
+            logger.info("미전송 송금 만료 처리: trxId={}, expired={}, trace={}", trxId, expired, trace);
+            return expired;
         }
 
         String acqTrxId = rowMap.getString("bankTrxId");
+        logger.info("송금 기관 원거래 조회 요청: trxId={}, acqTrxId={}, trace={}", trxId, acqTrxId, trace);
         SharedMap<String, Object> inquiryMap;
         try {
             inquiryMap = UpstreamSvc.open(TransferSvc.upstream(rowMap)).transferResult(acqTrxId);
         } catch (Exception failure) {
-            logger.debug("기관 원거래 조회 호출 실패: trxId={}, acqTrxId={}, trace={}",
+            logger.info("기관 원거래 조회 실패, 재확인 대상으로 유지: trxId={}, acqTrxId={}, type={}, trace={}",
+                    trxId, acqTrxId, failure.getClass().getSimpleName(), trace);
+            logger.debug("기관 원거래 조회 예외 상세: trxId={}, acqTrxId={}, trace={}",
                     trxId, acqTrxId, trace, failure);
             return false;
         }

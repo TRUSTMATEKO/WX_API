@@ -1,5 +1,7 @@
 package kr.tx24.wx.api;
 
+import io.lettuce.core.api.StatefulRedisConnection;
+import io.lettuce.core.api.sync.RedisCommands;
 import kr.tx24.inet.conf.INetConfigLoader;
 import kr.tx24.lib.db.RecordSet;
 import kr.tx24.lib.db.Retrieve;
@@ -23,7 +25,8 @@ public final class WalletConfig {
     private static final Logger logger = LoggerFactory.getLogger(WalletConfig.class);
 
     private static final InternalApiConfig CONFIG = new InternalApiConfig(true);
-    private static final String HYPHEN_KEY = "WX:CONFIG:HYPHEN:API_KEY";
+    private static final String HYPHEN_KEY   = "WX:CONFIG:HYPHEN:API_KEY";
+    private static final String HYPHEN_ROUTE = "WX:CONFIG:HYPHEN:ROUTE";
     private static final String UPSTREAM_ENV;
 
     static {
@@ -71,26 +74,38 @@ public final class WalletConfig {
         return env;
     }
 
-    /** HYPHEN 수신기가 읽을 설정 버전과 현재 키 암호문을 한 값으로 게시한다. */
+    /** HYPHEN 수신기에 같은 버전의 그룹과 키를 게시하며 기존 키 형식도 유지한다. */
     private static void publishHyphenKey() {
 
         try {
             SharedMap<String, Object> configMap = CONFIG.read();
             String snapshot = configMap.getString("apiConfigVersion") + ":" + configMap.getString("apiKeyEnc");
-            if (snapshot.equals(RedisTextUtils.get(HYPHEN_KEY))) return;
+            String route = hyphenRoute(configMap);
+            if (snapshot.equals(RedisTextUtils.get(HYPHEN_KEY))
+                    && route.equals(RedisTextUtils.get(HYPHEN_ROUTE))) return;
 
             // 다른 서버의 게시와 경합하면 다음 주기에 재시도한다. WATCH는 전용 연결에서만 사용한다.
-            try (var connection = RedisText.getClient().connect()) {
-                var commands = connection.sync();
-                commands.watch(HYPHEN_KEY);
+            try (StatefulRedisConnection<String, String> connection = RedisText.getClient().connect()) {
+                RedisCommands<String, String> commands = connection.sync();
+                commands.watch(HYPHEN_KEY, HYPHEN_ROUTE);
                 configMap = CONFIG.reload();
+                snapshot = configMap.getString("apiConfigVersion") + ":" + configMap.getString("apiKeyEnc");
+                route = hyphenRoute(configMap);
                 commands.multi();
-                commands.set(HYPHEN_KEY, configMap.getString("apiConfigVersion") + ":" + configMap.getString("apiKeyEnc"));
+                commands.set(HYPHEN_KEY, snapshot);
+                commands.set(HYPHEN_ROUTE, route);
                 commands.exec();
             }
         } catch (RuntimeException failure) {
             logger.warn("HYPHEN 내부 키 게시 실패. 다음 주기에 다시 확인합니다. type={}", failure.getClass().getSimpleName());
         }
+    }
+
+    /** HYPHEN 호출에 필요한 버전, 그룹, 현재 키 암호문을 한 값으로 만든다. */
+    private static String hyphenRoute(SharedMap<String, Object> configMap) {
+
+        return configMap.getString("apiConfigVersion") + ":" + InternalApiConfig.nlbGroup(configMap)
+                + ":" + configMap.getString("apiKeyEnc");
     }
 
     private WalletConfig() {

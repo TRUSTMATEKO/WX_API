@@ -38,6 +38,6 @@ public final class DepositAlert {
 
         String source = "va".equals(sourceType) ? "가상계좌" : "SMS";
         NotificationUtils.incident("TRX_DEPOSIT", depositId,
-                String.format("[WX] 입금 미매칭(%s) 입금번호 %s %,d원", source, depositId, amount));
+                String.format("입금 미매칭(%s) 입금번호 %s %,d원", source, depositId, amount));
     }
 }

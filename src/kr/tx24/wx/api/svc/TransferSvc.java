@@ -40,6 +40,8 @@ public final class TransferSvc {
         inputMap.put("ioId", etx.getIo().getString("ioId"));
         inputMap.put("requestHash", etx.getIo().getString("requestHash"));
 
+        logger.info("송금 서명 검증 완료, 원장 접수 요청: walletId={}, trackId={}, amount={}, trace={}",
+                etx.getWalletId(), inputMap.getString("trackId"), inputMap.getLong("amount"), etx.getTrace());
         SharedMap<String, Object> receiptMap;
         try {
             receiptMap = ledger.accept(inputMap, etx.getKeyHash(), etx.getClientIp(), etx.getTrace());
@@ -59,7 +61,7 @@ public final class TransferSvc {
 
         String trxId  = acceptedMap.getString("trxId");
         long   amount = acceptedMap.getLong("amount");
-        logger.info("송금 접수와 선차감 완료, 기관 전송 시작: trxId={}, trackId={}, amount={}, trace={}",
+        logger.info("송금 접수와 선차감 완료, 기관 전송 준비: trxId={}, trackId={}, amount={}, trace={}",
                 trxId, acceptedMap.getString("trackId"), amount, etx.getTrace());
 
         SharedMap<String, Object> repliedMap = send(etx, acceptedMap, trxId, amount);
@@ -81,7 +83,7 @@ public final class TransferSvc {
         SharedMap<String, Object> resultMap = finish(etx, trxId, outcome, repliedMap, acceptedMap);
         if (WalletPolicy.OUTCOME_UNKNOWN.equals(outcome)) {
             NotificationUtils.incident("TRX_TRANSFER", trxId,
-                    "[WX] 송금 응답 미확인. 거래번호 " + trxId);
+                    "송금 응답 미확인. 거래번호 " + trxId);
         }
         return resultMap;
     }
@@ -101,6 +103,8 @@ public final class TransferSvc {
             try {
                 ledger.requireTransferOpen(profileMap.getString("acqBankCd"));
             } catch (LedgerEx stopped) {
+                logger.info("송금 가능 상태 확인 후 기관 전송 차단: trxId={}, bankCd={}, ledgerCode={}, trace={}",
+                        trxId, profileMap.getString("acqBankCd"), stopped.getCode(), etx.getTrace());
                 return SharedMap.<String, Object>of()
                         .add("acqResultCd", "W003")
                         .add("acqResultMsg", stopped.getMessage());
@@ -176,6 +180,8 @@ public final class TransferSvc {
             commandMap.put("settingRev", acceptedMap.getLong("settingRev"));
         }
 
+        logger.info("송금 원장 확정 요청: trxId={}, outcome={}, acqTrxId={}, trace={}",
+                trxId, outcome, commandMap.getString("acqTrxId"), etx.getTrace());
         SharedMap<String, Object> confirmedMap = null;
         try {
             SharedMap<String, Object> settledMap = ledger.confirm(commandMap, etx.getTrace());
@@ -222,8 +228,8 @@ public final class TransferSvc {
             replyMap.put("availableBalance", confirmedMap.getLong("availableBalance"));
         }
 
-        logger.info("송금 응답: trxId={}, status={}, resultCd={}, trace={}",
-                trxId, status, code, etx.getTrace());
+        logger.info("송금 응답: trxId={}, status={}, resultCd={}, ledgerConfirmed={}, trace={}",
+                trxId, status, code, confirmedMap != null, etx.getTrace());
         return replyMap;
     }
 }
