@@ -509,7 +509,7 @@ public class HyphenPisp {
                 }, remaining, TimeUnit.NANOSECONDS);
             }
 
-            logger.info("hyphen send length : {}", request.length);
+            logger.info("Hyphen 송신 시작: ip={}, port={}, requestLength={}", host, port, request.length);
 
             socket.setTcpNoDelay(true);
             socket.setSoTimeout(timeoutMillis > 0 ? timeoutMillis : HYPHEN_READ_TIMEOUT);
@@ -549,7 +549,8 @@ public class HyphenPisp {
             logger.warn("Hyphen 서버 연결 실패 ({}) - 서버에 연결할 수 없습니다. 주소={}, 포트={}", phase, host, port, e);
 
         }catch (EOFException e) {
-            logger.warn("Hyphen 서버 연결 종료 ({}) - 서버가 응답 데이터를 모두 전송하기 전에 연결을 종료했습니다.", phase, e);
+            logger.warn("Hyphen 서버 연결 종료: phase={}, ip={}, port={}, reason={}",
+                    phase, host, port, e.getMessage(), e);
 
         }catch (IOException e) {
             logger.warn("Hyphen 입출력 오류 ({}) - 네트워크 통신 중 오류가 발생했습니다.", phase, e);
