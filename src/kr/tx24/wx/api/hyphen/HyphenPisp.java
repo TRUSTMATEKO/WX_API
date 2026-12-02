@@ -521,6 +521,13 @@ public class HyphenPisp {
             OutputStream out = socket.getOutputStream();
             out.write(encrypted);
             out.flush();
+            logger.info("Hyphen TCP 송신 완료: source={}, destination={}, wireLength={}",
+                    socket.getLocalSocketAddress(), socket.getRemoteSocketAddress(), encrypted.length);
+            if (request.length == FRAME_LENGTH && "0600300".equals(CommonUtils.toString(request, 19, 7, HYPHEN_CHARSET))) {
+                KRWHead sentHead = new KRWHead(request);
+                logger.info("Hyphen 잔액 조회 전문 송신 완료: requestTrxCode=0600300, company={}, seqNo={}",
+                        sentHead.getCompany(), sentHead.getSeqNo());
+            }
 
             phase = "READ_HEADER";
             InputStream in = socket.getInputStream();
@@ -534,6 +541,7 @@ public class HyphenPisp {
             }
             phase = "READ_BODY";
             byte[] body = read(in, length);
+            logger.info("Hyphen TCP 수신 완료: wireLength={}", header.length + body.length);
 
             phase = "DECRYPT";
             response = decrypt(key, body);
@@ -566,8 +574,6 @@ public class HyphenPisp {
             System.arraycopy(
                     "X000X000".getBytes(HYPHEN_CHARSET),0,response,47,8);
         }
-
-        logger.info("hyphen recv length : {}", response.length);
 
         logger.info("hyphen elapsed : {} ms",
                 String.format("%.3f",
