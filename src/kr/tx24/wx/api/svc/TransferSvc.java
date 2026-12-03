@@ -65,6 +65,16 @@ public final class TransferSvc {
                 trxId, acceptedMap.getString("trackId"), amount, etx.getTrace());
 
         SharedMap<String, Object> repliedMap = send(etx, acceptedMap, trxId, amount);
+        // TX-001의 실제 500원 송금 성공 직후 응답이 유실된 상황을 재현한다.
+        if (amount == 500L && etx.getIo().isEquals("mchtId", "TX-001")
+                && "prod".equals(WalletConfig.upstreamEnv())
+                && repliedMap.isEquals("acqResultCd", WalletPolicy.SUCCEEDED)) {
+            logger.info("시험 송금 성공 응답을 미확인으로 전환: trxId={}, acqTrxId={}, trace={}",
+                    trxId, repliedMap.getString("acqTrxId"), etx.getTrace());
+            repliedMap.put("acqResultCd", WalletPolicy.NO_RESPONSE);
+            repliedMap.put("acqResultMsg", "통신장애, 결과 확인 중");
+        }
+
         // 무응답은 재조회까지 선차감을 유지한다. 전송 전 오류와 기관 거절은 실패로 확정한다.
         String code    = repliedMap.getString("acqResultCd");
         String outcome = switch (code) {
