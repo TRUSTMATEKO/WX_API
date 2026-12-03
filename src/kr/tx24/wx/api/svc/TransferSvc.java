@@ -92,8 +92,7 @@ public final class TransferSvc {
 
         SharedMap<String, Object> resultMap = finish(etx, trxId, outcome, repliedMap, acceptedMap);
         if (WalletPolicy.OUTCOME_UNKNOWN.equals(outcome)) {
-            NotificationUtils.incident("TRX_TRANSFER", trxId,
-                    "송금 응답 미확인. 거래번호 " + trxId);
+            NotificationUtils.transferUnconfirmed(trxId, etx.getIo().getString("mchtId"), amount);
         }
         return resultMap;
     }

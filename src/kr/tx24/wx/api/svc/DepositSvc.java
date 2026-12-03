@@ -81,7 +81,7 @@ public final class DepositSvc {
                     dataMap.getString("trxId"), dataMap.getString("beforeStatus"), dataMap.getString("status"),
                     dataMap.getBoolean("changed"), trace);
             if (dataMap.getBoolean("changed") && dataMap.isEquals("beforeStatus", "성공")) {
-                kr.tx24.wx.api.utils.NotificationUtils.transferFailure(dataMap.getString("trxId"));
+                kr.tx24.wx.api.utils.NotificationUtils.transferFailure(dataMap.getString("trxId"), dataMap.getString("mchtId"));
             }
             return WalletResult.of("0000", "타행이체불능명세를 반영했습니다.", trace)
                     .add("trxId", dataMap.getString("trxId"))
@@ -119,8 +119,7 @@ public final class DepositSvc {
         if (!duplicate) {
             syncBankBalance(ledger, dataMap, trace);
             if (!matched) {
-                DepositAlert.mismatch(dataMap.getString("id"), source,
-                        inputMap.getString("occurredAt"), inputMap.getLong("amount"), trace);
+                DepositAlert.mismatch(dataMap.getString("id"), source, inputMap, dataMap.getString("bankName"), trace);
             }
         }
 

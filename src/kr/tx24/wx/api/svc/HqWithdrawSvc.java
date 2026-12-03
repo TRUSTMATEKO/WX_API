@@ -55,8 +55,7 @@ public final class HqWithdrawSvc {
         if (acceptedMap.getBoolean("send")) {
             status = send(id, inMap.getString("amount"), acceptedMap, trace);
             if ("미확인".equals(status)) {
-                NotificationUtils.incident("TRX_HQ_WITHDRAW", id,
-                        "모계좌 출금 응답 미확인. 출금번호 " + id);
+                NotificationUtils.withdrawalUnconfirmed(id, inMap.getLong("amount"));
             }
         } else {
             logger.info("본사 출금 재접수, 기존 상태 반환: id={}, status={}, trace={}", id, status, trace);

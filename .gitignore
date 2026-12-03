@@ -12,6 +12,7 @@
 !/ai/tools/
 /ai/tools/*
 !/ai/tools/VerifyWalletStartup.java
+!/ai/tools/HyphenTransferNoti.java
 !/ai/tools/verify-isolated.ps1
 /conf/
 /.tmp/

@@ -240,7 +240,7 @@ public final class WxDepositRps {
                         SharedMap.<String, Object>of()
                                 .add("status", status)
                                 .add("amount", amount));
-                return resultMap;
+                return resultMap.add("bankName", bankMap.getString("bankName", bankMap.getString("bankCd")));
             }
 
             // 본사가 받은 돈(이자·환급)은 본사 Wallet 에 기타입금으로 넣고 사유 이름을 비고에 적는다.
@@ -348,64 +348,56 @@ public final class WxDepositRps {
     }
 
     /**
-     * SMS 입금자명으로 Wallet을 찾는다.
-     *
-     * <p>통지의 이름은 잘려 들어올 수 있다. 은행 적요가 짧거나 중계가 앞부분만 넘기기 때문이다.
-     * 그래서 양쪽으로 본다. 등록한 입금자명이 통지 이름에 들어 있거나, 통지 이름이 등록한 입금자명에
-     * 들어 있으면 후보다. 판정은 DB의 {@code LIKE}로 하고 애플리케이션에서 이름을 자르지 않는다.</p>
-     *
-     * <p>후보가 정확히 하나일 때만 돌려준다. 둘 이상이면 동명이인이거나 짧은 이름이 여러 규칙에 걸린
-     * 것이므로 사람이 확인한다. 한 자 이름은 거꾸로 보지 않는다. 너무 많이 걸린다.</p>
-     *
-     * @return 정해진 Wallet ID, 또는 정해지지 않으면 공백
-     */
-    /**
      * 입금자명으로 받을 Wallet 을 정한다. 고객사 규칙과 모계좌 기타 입금 규칙을 함께 본다.
      *
-     * <p>SMS 통지의 이름은 은행에서 잘려 들어온다. 등록값이 통지 이름에 들어 있거나 통지 이름이
-     * 등록값에 들어 있으면 후보다. 판정은 DB 의 {@code LIKE} 로 하고 애플리케이션에서 이름을
-     * 자르지 않는다. 한 자 이름은 거꾸로 보지 않는다 — 너무 많이 걸린다.</p>
+     * <p>고객사 규칙은 양방향 부분일치로 비교하고 수신명이 한 글자면 등록명이 수신명에 포함되는지만 본다.
+     * 본사 기타 입금 문구는 원문이 완전히 일치해야 한다. 첫 비교에서 후보가 없으면 고객사 규칙에 한해
+     * 통지 이름과 등록 이름의 스페이스를 제거한 뒤 다시 비교한다.</p>
      *
-     * <p>보는 곳이 둘이다.</p>
-     * <ul>
-     *   <li>{@code WALLET_MATCH} — 고객사 Wallet 의 입금자명. 그 고객사 Wallet 으로 간다</li>
-     *   <li>{@code HQ_DEPOSIT_RULE} — 모계좌 공통 기타 입금 문구(이자·환급 등). 그 입금이 들어온
-     *       모계좌의 <b>본사 Wallet</b> 으로 가고 사유 이름이 분개 비고가 된다</li>
-     * </ul>
-     *
-     * <p><b>후보가 정확히 하나일 때만 돌려준다.</b> 둘 이상이면 동명이인이거나 짧은 문구가 여러
-     * 규칙에 걸린 것이므로 미매칭으로 두고 사람이 고른다. 고객사 규칙과 본사 문구가 같은 이름에
-     * 걸리는 경우도 그렇다 — 어느 쪽인지 기계가 정할 수 없다.</p>
-     *
-     * @return {@code walletId}·{@code owner}(MCHT 또는 HQ)·{@code label}, 정해지지 않으면 null
+     * @return 후보가 정확히 하나일 때 {@code walletId}·{@code owner}·{@code label}, 그 외에는 null
      */
-    private static SharedMap<String, Object> byDepositName(Connection db, String hqId, String depositName)
-            throws SQLException {
+    private static SharedMap<String, Object> byDepositName(Connection db, String hqId, String depositName) throws SQLException {
 
-        boolean similar = depositName.length() >= 2;
-        String mine = similar
-                ? "(? LIKE CONCAT('%',C.matchValue,'%') OR C.matchValue LIKE CONCAT('%',?,'%'))"
-                : "(? LIKE CONCAT('%',C.matchValue,'%'))";
-        // 모계좌 기타 입금은 **완전 일치**다. `이자` 같은 짧은 문구를 LIKE 로 보면 `이자까페` 처럼
-        // 고객사 입금자명까지 걸려 고객사 돈이 본사로 간다. 이자 통지의 적요는 잘리지 않으므로
-        // 완전 일치로 충분하다. 고객사 쪽은 SMS 이름이 잘려 오므로 양방향 LIKE 를 그대로 둔다.
-        String sql = """
-                SELECT walletId, owner, label FROM (
+        String merchantQuery = """
                   SELECT DISTINCT W.id AS walletId, 'MCHT' AS owner, '' AS label
                     FROM WALLET_MATCH C JOIN WALLET W ON W.id=C.walletId
                    WHERE C.hqId=? AND C.status='사용' AND C.matchType='depositor'
                      AND W.ownerType='MCHT' AND W.status='사용'
                      AND %s
+                """;
+        boolean similar       = depositName.length() >= 2;
+        String  nameCondition = similar
+                ? "(? LIKE CONCAT('%',C.matchValue,'%') OR C.matchValue LIKE CONCAT('%',?,'%'))"
+                : "? LIKE CONCAT('%',C.matchValue,'%')";
+        String sql = """
+                SELECT walletId, owner, label FROM (
+                  %s
                   UNION ALL
                   SELECT DISTINCT W.id AS walletId, 'HQ' AS owner, R.label AS label
                     FROM HQ_DEPOSIT_RULE R JOIN WALLET W ON W.hqWalletHqId=?
                    WHERE R.status='사용' AND W.ownerType='HQ' AND W.status='사용'
                      AND R.matchValue=?
                 ) F LIMIT 2
-                """.formatted(mine);
+                """.formatted(merchantQuery.formatted(nameCondition));
         List<SharedMap<String, Object>> foundList = similar
                 ? rows(db, sql, hqId, depositName, depositName, hqId, depositName)
                 : rows(db, sql, hqId, depositName, hqId, depositName);
+
+        if (foundList.isEmpty()) {
+            String compactName = depositName.replace(" ", "");
+            String compactRule = "REPLACE(C.matchValue,' ','')";
+            if (compactName.isEmpty()) return null;
+
+            boolean compactSimilar = compactName.length() >= 2;
+            String  compactMatch   = "? LIKE CONCAT('%'," + compactRule + ",'%')";
+            if (compactSimilar) compactMatch += " OR " + compactRule + " LIKE CONCAT('%',?,'%')";
+
+            // 공백만 있는 등록값이 모든 입금자명에 일치하는 것을 막는다.
+            String compactSql = merchantQuery.formatted(compactRule + "<>'' AND (" + compactMatch + ")") + " LIMIT 2";
+            foundList = compactSimilar ? rows(db, compactSql, hqId, compactName, compactName)
+                    : rows(db, compactSql, hqId, compactName);
+        }
+
         if (foundList.size() == 1) return foundList.get(0);
         if (foundList.size() > 1) {
             logger.warn("입금자명 후보가 둘 이상이어서 자동 매칭하지 않는다: hqId={}, 후보={}건", hqId, foundList.size());

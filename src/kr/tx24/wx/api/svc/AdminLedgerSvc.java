@@ -136,7 +136,7 @@ public final class AdminLedgerSvc {
         SharedMap<String, Object> dataMap = confirmed("transfer/reverse", ledger.reverse(inputMap, trace), trace);
         logger.info("송금 운영자 정정 완료: trxId={}, status={}, changed={}, trace={}",
                 dataMap.getString("trxId"), dataMap.getString("status"), dataMap.getBoolean("changed"), trace);
-        kr.tx24.wx.api.utils.NotificationUtils.transferFailure(dataMap.getString("trxId"));
+        kr.tx24.wx.api.utils.NotificationUtils.manualTransferReversal(dataMap.getString("trxId"), inputMap.getString("actor"));
         return reply("송금을 실패로 정정했습니다.", dataMap, trace, "trxId", "status", "changed", "amount");
     }
 
