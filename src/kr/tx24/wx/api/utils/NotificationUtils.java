@@ -21,6 +21,7 @@ public final class NotificationUtils {
     private static final long   BALANCE_ALERT_INTERVAL = 600;
     private static final int    SMS_MAX_LENGTH        = 90;
     private static final String DEFAULT_PREFIX        = "Tx24";
+    private static final String DEFAULT_SOURCE        = "wx";
 
     private NotificationUtils() {
 
@@ -59,7 +60,7 @@ public final class NotificationUtils {
         try {
             boolean property = "alert.receiver".equals(column);
             RecordSet records = new Retrieve().table("CONFIG")
-                    .columns(property ? "msgPrefix" : column + ",msgPrefix").where("id", 1).select();
+                    .columns(property ? "msgPrefix,msgSource" : column + ",msgPrefix,msgSource").where("id", 1).select();
             if (records == null) throw new IllegalStateException("알림 설정 조회 실패");
             SharedMap<String, Object> configMap = records.getRow(0);
             if (configMap == null) return;
@@ -74,7 +75,7 @@ public final class NotificationUtils {
             }
 
             Sms sms = new Sms();
-            sms.system  = "default";
+            sms.system  = configMap.getString("msgSource", DEFAULT_SOURCE).trim();
             sms.table   = table;
             sms.id      = id;
             sms.message = limitSmsMessage("[" + (prefix.isEmpty() ? DEFAULT_PREFIX : prefix) + "] " + message);
