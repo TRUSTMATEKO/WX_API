@@ -6,10 +6,13 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kr.tx24.lib.map.SharedMap;
+import kr.tx24.lib.mapper.JacksonUtils;
 import kr.tx24.wx.api.WalletException;
 import kr.tx24.wx.api.WalletPolicy;
 import kr.tx24.wx.api.WalletZone;
 import kr.tx24.wx.api.ctx.WalletContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +28,8 @@ import java.util.Set;
  * JSON 필드와 자료형까지만 확인하고 잔액·한도 같은 업무 판단은 원장이 한다.</p>
  */
 public final class WalletValidator {
+
+    private static final Logger logger = LoggerFactory.getLogger(WalletValidator.class);
 
     private static final ObjectMapper READER = new ObjectMapper()
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
@@ -59,6 +64,7 @@ public final class WalletValidator {
         }
         try {
             SharedMap<String, Object> inputMap = payload(etx.getAction(), etx.getBody());
+            logger.info("request Map : {}", JacksonUtils.get().toJson(inputMap));
             if (!inputMap.isBlank("trackId") && etx.getIo() != null) {
                 etx.getIo().put("trackId", inputMap.getString("trackId"));
             }
@@ -72,6 +78,7 @@ public final class WalletValidator {
     public static SharedMap<String, Object> payload(String action, byte[] bytes) throws IOException {
 
         JsonNode payload = READER.readTree(bytes);
+
         if (payload == null || !payload.isObject()) throw new IllegalArgumentException();
 
         if (action.equals("balance")) return SharedMap.of();

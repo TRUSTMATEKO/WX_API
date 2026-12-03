@@ -190,7 +190,7 @@ public class HyphenPisp {
                 .recvAccount(inputMap.getString("recvAccount"))
                 .trasferTime(head.getTrxTime())
                 .sender(inputMap.getString("sender"))
-                .description(inputMap.getString("description"),head.getBankCd());
+                .description(inputMap.getString("description"));
 
         if(profileMap.isBlank("acqBankCd")){
             return getErrorMessage("모계좌은행코드 누락 acqBankCd ");

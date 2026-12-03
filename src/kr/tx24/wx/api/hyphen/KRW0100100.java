@@ -127,7 +127,7 @@ public class KRW0100100 {
     public KRW0100100 trasferTime(String trasferTime) { this.trasferTime = trasferTime; return this; }
 
     public String getDescription() { return description; }
-    public KRW0100100 description(String description, String recvBankCd) { this.description = description; this.recvBankCd = recvBankCd; return this; }
+    public KRW0100100 description(String description) { this.description = description; return this; }
 
     public String getCmsCode() { return cmsCode; }
     public KRW0100100 cmsCode(String cmsCode) { this.cmsCode = cmsCode; return this; }
