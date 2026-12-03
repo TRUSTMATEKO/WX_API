@@ -1,6 +1,7 @@
 package kr.tx24.wx.api.hyphen;
 
 
+import kr.tx24.lib.mapper.JacksonUtils;
 import kr.tx24.wx.api.utils.ExtCode;
 import kr.tx24.wx.api.WalletPolicy;
 import kr.tx24.lib.lang.CommonUtils;
@@ -109,6 +110,7 @@ public class HyphenPisp {
         }
 
 
+
         //계좌번호 + 신원확인번호 99 : ACCOUNT_RRN
         //예금주명 + 신원확인번호 77 : ACCOUNT_HOLDER
         if(inputMap.isEquals("certType","ACCOUNT_RRN")){
@@ -138,7 +140,8 @@ public class HyphenPisp {
         }
 
 
-
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(head));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(data));
 
         byte[] request = head.get(data.get());
         logger.info("예금주 조회 전문 길이: {}", request.length);
@@ -147,6 +150,9 @@ public class HyphenPisp {
 
         KRWHead resHead = new KRWHead(response);
         KRW0600400 resData = new KRW0600400(response);
+
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(resHead));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(resData));
 
         //예금주명을 확인하여 리턴
         LinkedMap<String,Object> resultMap = getMessage(resHead);
@@ -179,7 +185,6 @@ public class HyphenPisp {
 
         KRW0100100 data = new KRW0100100()
                 .masterAccount(profileMap.getString("acqAccount"))
-                .sign("+")
                 .amount(inputMap.getString("amount"))
                 .recvBankCd(inputMap.getString("recvBankCd"))
                 .recvAccount(inputMap.getString("recvAccount"))
@@ -207,12 +212,17 @@ public class HyphenPisp {
             return getErrorMessage("수신 계좌번호 누락 recvAccount ");
         }
 
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(head));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(data));
 
         byte[] request = head.get(data.get());
         byte[] response = execute(request, WalletPolicy.TRANSFER_TIMEOUT_MILLIS);
 
         KRWHead resHead = new KRWHead(response);
         KRW0100100 resData = new KRW0100100(response);
+
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(resHead));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(resData));
 
         //예금주명을 확인하여 리턴
         LinkedMap<String,Object> resultMap = getMessage(resHead);
@@ -260,12 +270,17 @@ public class HyphenPisp {
             return getErrorMessage("원거래 거래번호 누락 acqTrxId ");
         }
 
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(head));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(data));
 
         byte[] request = head.get(data.get());
         byte[] response = execute(request);
 
         KRWHead resHead = new KRWHead(response);
         KRW0600101 resData = new KRW0600101(response);
+
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(resHead));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(resData));
 
         //예금주명을 확인하여 리턴
         LinkedMap<String,Object> resultMap = getMessage(resHead);
@@ -332,12 +347,17 @@ public class HyphenPisp {
             return getErrorMessage("모계좌번호 누락 acqAccount ");
         }
 
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(head));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(data));
 
         byte[] request = head.get(data.get());
         byte[] response = execute(request);
 
         KRWHead resHead = new KRWHead(response);
         KRW0600300 resData = new KRW0600300(response);
+
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(resHead));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(resData));
 
         //예금주명을 확인하여 리턴
         LinkedMap<String,Object> resultMap = getMessage(resHead);
@@ -389,6 +409,8 @@ public class HyphenPisp {
             return getErrorMessage("모계좌번호 누락 acqAccount ");
         }
 
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(head));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(data));
 
         byte[] request = head.get(data.get());
         logger.info("기관 집계 조회 전문 길이: {}", request.length);
@@ -396,6 +418,9 @@ public class HyphenPisp {
 
         KRWHead resHead = new KRWHead(response);
         KRW0700100 resData = new KRW0700100(response);
+
+        logger.info("HEAD : [{}]", JacksonUtils.get().toJson(resHead));
+        logger.info("DATA : [{}]", JacksonUtils.get().toJson(resData));
 
         //예금주명을 확인하여 리턴
         LinkedMap<String,Object> resultMap = getMessage(resHead);
