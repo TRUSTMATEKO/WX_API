@@ -32,6 +32,13 @@ public final class DepositValidator {
             throw new WalletException("W001", "가상계좌번호 또는 모계좌번호 하나만 보내 주세요.");
         }
 
+        String depositName = text(inMap, "depositName", 128);
+        if (virtual.isEmpty()) {
+            depositName = inMap.getString("depositName");
+            if (depositName.length() > 128 || depositName.chars().anyMatch(Character::isISOControl)) {
+                throw new WalletException("W001", "depositName 값을 확인해 주세요.");
+            }
+        }
         String noticeSeq = optional(inMap, "noticeSeqNo", 6);
         String bankTrxNo = optional(inMap, "bankTrxNo", 6);
         if (!noticeSeq.isEmpty() && (virtual.isEmpty() || !noticeSeq.matches("[0-9]{6}")
@@ -43,7 +50,7 @@ public final class DepositValidator {
                 .add("bankTrxNo", bankTrxNo)
                 .add("vaAccntNo", virtual)
                 .add("hqAccntNo", master)
-                .add("depositName", text(inMap, "depositName", 128))
+                .add("depositName", depositName)
                 .add("occurredAt", text(inMap, "occurredAt", 14))
                 .add("amount", amount)
                 // 같은 번호의 모계좌가 둘 이상일 때만 필요하다. 통지가 알려 주면 함께 쓴다.

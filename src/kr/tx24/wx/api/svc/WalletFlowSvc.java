@@ -120,8 +120,8 @@ public final class WalletFlowSvc {
         replyMap = respond(etx, replyMap);
         afterResponse.accept(loader.complete(etx, replyMap));
 
-        logger.info("응답: action={}, walletId={}, resultCd={}, trace={}",
-                action, etx.getWalletId(), replyMap.getString("resultCd"), trace);
+        logger.info("응답: action={}, walletId={}, remoteIp={}, resultCd={}, trace={}",
+                action, etx.getWalletId(), clientIp, replyMap.getString("resultCd"), trace);
         return replyMap;
     }
 

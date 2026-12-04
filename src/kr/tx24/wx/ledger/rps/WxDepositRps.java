@@ -84,6 +84,7 @@ public final class WxDepositRps {
         long   amount      = inMap.getLong("amount");
 
         boolean virtual = !vaAccntNo.isEmpty();
+        String originalDepositName = virtual ? depositName : inMap.getString("depositName");
         if (virtual == !hqAccntNo.isEmpty()) {
             throw new LedgerEx(LedgerCode.INVALID, "가상계좌번호 또는 모계좌번호 하나만 보내 주세요.");
         }
@@ -202,7 +203,7 @@ public final class WxDepositRps {
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """, depositId, hqId, sourceType, externalId, vaAccntNo,
                     bankCd.isEmpty() ? bankMap.getString("bankCd") : bankCd,
-                    bankMap.getString("bankName"), depositName, amount, occurred,
+                    bankMap.getString("bankName"), originalDepositName, amount, occurred,
                     walletMap == null || ours ? null : walletMap.getString("mchtId"),
                     walletMap == null ? null : walletMap.getString("walletId"),
                     status, hash,
@@ -348,55 +349,36 @@ public final class WxDepositRps {
     }
 
     /**
-     * 입금자명으로 받을 Wallet 을 정한다. 고객사 규칙과 모계좌 기타 입금 규칙을 함께 본다.
-     *
-     * <p>고객사 규칙은 양방향 부분일치로 비교하고 수신명이 한 글자면 등록명이 수신명에 포함되는지만 본다.
-     * 본사 기타 입금 문구는 원문이 완전히 일치해야 한다. 첫 비교에서 후보가 없으면 고객사 규칙에 한해
-     * 통지 이름과 등록 이름의 스페이스를 제거한 뒤 다시 비교한다.</p>
-     *
-     * @return 후보가 정확히 하나일 때 {@code walletId}·{@code owner}·{@code label}, 그 외에는 null
+     * SMS 입금자명과 등록 상호는 공백 및 앞뒤의 법인 표기를 제외한 뒤 두 글자 이상일 때 비교한다.
+     * 본사 기타 입금 규칙은 통지 원문과 일치할 경우에만 후보로 포함한다.
      */
     private static SharedMap<String, Object> byDepositName(Connection db, String hqId, String depositName) throws SQLException {
 
-        String merchantQuery = """
-                  SELECT DISTINCT W.id AS walletId, 'MCHT' AS owner, '' AS label
-                    FROM WALLET_MATCH C JOIN WALLET W ON W.id=C.walletId
-                   WHERE C.hqId=? AND C.status='사용' AND C.matchType='depositor'
-                     AND W.ownerType='MCHT' AND W.status='사용'
-                     AND %s
-                """;
-        boolean similar       = depositName.length() >= 2;
-        String  nameCondition = similar
-                ? "(? LIKE CONCAT('%',C.matchValue,'%') OR C.matchValue LIKE CONCAT('%',?,'%'))"
-                : "? LIKE CONCAT('%',C.matchValue,'%')";
-        String sql = """
+        String legalForm = "(주식회사|[(]주[)]|㈜)";
+        String edges = "^" + legalForm + "+|" + legalForm + "+$";
+        List<SharedMap<String, Object>> foundList = rows(db, """
+                WITH notice AS (
+                    SELECT REGEXP_REPLACE(REGEXP_REPLACE(?, '[[:space:]　]+', ''), ?, '') AS matchName
+                ), merchant_rules AS (
+                    SELECT W.id AS walletId,
+                           REGEXP_REPLACE(REGEXP_REPLACE(C.matchValue, '[[:space:]　]+', ''), ?, '') AS matchName
+                      FROM WALLET_MATCH C JOIN WALLET W ON W.id=C.walletId
+                     WHERE C.hqId=? AND C.status='사용' AND C.matchType='depositor'
+                       AND W.hqId=C.hqId AND W.ownerType='MCHT' AND W.status='사용'
+                )
                 SELECT walletId, owner, label FROM (
-                  %s
-                  UNION ALL
-                  SELECT DISTINCT W.id AS walletId, 'HQ' AS owner, R.label AS label
-                    FROM HQ_DEPOSIT_RULE R JOIN WALLET W ON W.hqWalletHqId=?
-                   WHERE R.status='사용' AND W.ownerType='HQ' AND W.status='사용'
-                     AND R.matchValue=?
+                    SELECT DISTINCT R.walletId, 'MCHT' AS owner, '' AS label
+                      FROM merchant_rules R CROSS JOIN notice N
+                     WHERE CHAR_LENGTH(R.matchName)>=2 AND CHAR_LENGTH(N.matchName)>=2
+                       AND (LOCATE(R.matchName,N.matchName)>0 OR LOCATE(N.matchName,R.matchName)>0)
+                    UNION ALL
+                    SELECT DISTINCT W.id AS walletId, 'HQ' AS owner, R.label AS label
+                      FROM HQ_DEPOSIT_RULE R JOIN WALLET W ON W.hqWalletHqId=?
+                      CROSS JOIN notice N
+                     WHERE R.status='사용' AND W.ownerType='HQ' AND W.status='사용'
+                       AND CHAR_LENGTH(N.matchName)>=2 AND R.matchValue=?
                 ) F LIMIT 2
-                """.formatted(merchantQuery.formatted(nameCondition));
-        List<SharedMap<String, Object>> foundList = similar
-                ? rows(db, sql, hqId, depositName, depositName, hqId, depositName)
-                : rows(db, sql, hqId, depositName, hqId, depositName);
-
-        if (foundList.isEmpty()) {
-            String compactName = depositName.replace(" ", "");
-            String compactRule = "REPLACE(C.matchValue,' ','')";
-            if (compactName.isEmpty()) return null;
-
-            boolean compactSimilar = compactName.length() >= 2;
-            String  compactMatch   = "? LIKE CONCAT('%'," + compactRule + ",'%')";
-            if (compactSimilar) compactMatch += " OR " + compactRule + " LIKE CONCAT('%',?,'%')";
-
-            // 공백만 있는 등록값이 모든 입금자명에 일치하는 것을 막는다.
-            String compactSql = merchantQuery.formatted(compactRule + "<>'' AND (" + compactMatch + ")") + " LIMIT 2";
-            foundList = compactSimilar ? rows(db, compactSql, hqId, compactName, compactName)
-                    : rows(db, compactSql, hqId, compactName);
-        }
+                """, depositName, edges, edges, hqId, hqId, depositName);
 
         if (foundList.size() == 1) return foundList.get(0);
         if (foundList.size() > 1) {

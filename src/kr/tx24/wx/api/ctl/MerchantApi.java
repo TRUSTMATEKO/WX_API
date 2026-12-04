@@ -89,8 +89,14 @@ public final class MerchantApi {
     /** /api/v1/wallet: 지정된 경로를 사용하고 업무 결과를 HTTP 200 JSON으로 보낸다. */
     private INet submit(String action) {
 
-        if (!INetUtils.isAllowed(NettyUtils.getRemoteAddress(channel), WalletConfig.gatewayAllowedIps())) {
-            logger.info("Wallet API 접속: action={}, walletId=미확인, remoteIp=미확인, status=403", action);
+        // 내부 로그 상관용 번호다. 고객사가 보낸 값은 받지 않는다.
+        String mdcTrace = MDC.get("traceId");
+        String trace    = mdcTrace != null && mdcTrace.matches("[A-Za-z0-9]{8}") ? mdcTrace : IDUtils.getRandom(8);
+        String peerIp   = NettyUtils.getRemoteAddress(channel);
+
+        if (!INetUtils.isAllowed(peerIp, WalletConfig.gatewayAllowedIps())) {
+            logger.info("Wallet API 접속: action={}, walletId=미확인, remoteIp={}, status=403, trace={}",
+                    action, peerIp.isEmpty() ? "미확인" : peerIp, trace);
             return reject(403, "허용된 게이트웨이 경로가 필요합니다.");
         }
 
@@ -100,14 +106,10 @@ public final class MerchantApi {
         if (!remoteIp.matches("[0-9A-Fa-f:.]{2,45}")) remoteIp = "";
 
         if (!dataMap.isEquals("method", "POST")) {
-            logger.info("Wallet API 접속: action={}, walletId=미확인, remoteIp={}, status=405",
-                    action, remoteIp.isEmpty() ? "미확인" : remoteIp);
+            logger.info("Wallet API 접속: action={}, walletId=미확인, remoteIp={}, status=405, trace={}",
+                    action, remoteIp.isEmpty() ? "미확인" : remoteIp, trace);
             return reject(405, "POST로 요청하세요.");
         }
-
-        // 내부 로그 상관용 번호다. 고객사가 보낸 값은 받지 않는다.
-        String mdcTrace = MDC.get("traceId");
-        String trace    = mdcTrace != null && mdcTrace.matches("[A-Za-z0-9]{8}") ? mdcTrace : IDUtils.getRandom(8);
 
         long start = System.nanoTime();
         try {
